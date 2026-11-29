@@ -1735,7 +1735,9 @@
     h += card('기본 정보', kv([['상태', stripNo(G('상태'))], ['도로명 주소', G('소재지(도로명)')], ['지번 주소', r.jibun], ['현 소유자', G('현 소유자')], ['매도인/시행자', G('매도인(or 시행자)')], ['용도', G('용도')], ['비고', G('비고')]]));
     h += card('규모·건축', kv([['연면적', r.area ? fmt(r.area) + '평' : ''], ['대지면적', has(G('대지면적(평)')) ? G('대지면적(평)') + '평' : ''], ['건축면적', has(G('건축면적(평)')) ? G('건축면적(평)') + '평' : ''], ['건폐율', has(G('건폐율(%)')) ? G('건폐율(%)') + '%' : ''], ['용적률', has(G('용적률(%)')) ? G('용적률(%)') + '%' : ''], ['층수', [has(G('지상층')) ? '지상 ' + G('지상층') : '', has(G('지하층')) ? '지하 ' + G('지하층') : ''].filter(Boolean).join(' / ')], ['구조', G('건축구조')], ['주용도', G('주용도')]]));
     h += card('일정', kv([['인허가', ymd(G('인허가일'))], ['착공', ymd(G('착공일'))], ['준공', ymd(G('준공일'))], ['건축연령', G('건축연령')]]));
-    h += card('거래 정보', kv([['최근 거래', G('최근 거래시점')], ['거래가격', has(G('거래가격(억원)')) ? G('거래가격(억원)') + '억원' : ''], ['평단가', has(G('평단가')) ? G('평단가') + '만원' : ''], ['Cap.', G('Cap.')]]) || '<p class="placeholder">시트에 거래 정보가 없습니다.</p>');
+    var dbDeal = kv([['최근 거래', G('최근 거래시점')], ['거래가격', has(G('거래가격(억원)')) ? G('거래가격(억원)') + '억원' : ''], ['평단가', has(G('평단가')) ? G('평단가') + '만원' : ''], ['Cap.', G('Cap.')]]);
+    var dl = dealsOf(r);
+    h += card('거래 정보', (dl.length ? dealMini(dl) : '') + dbDeal || '<p class="placeholder">거래사례에 이 센터의 거래가 없습니다.</p>');
     var more = rest(C, r, U);
     if (more) h += card('기타 항목', more);
     h += '</div>';
@@ -1773,6 +1775,63 @@
     h += related(r, 'centers', '이 위치의 DB 센터');
     h += geoNote(r);
     return h;
+  }
+
+  /* ---------------- 센터 ↔ 거래사례 연결(센터 상세 '거래 정보') ----------------
+     1) 지번이 같고(거래 주소의 '동·리 + 번지', 쉼표로 이어진 여러 번지 포함) 연면적이 1/3~3배 안이면  2) 100m 안 + 연면적이 비슷하면(0.7~1.4배, 거래 면적 없으면 60m)
+     3) 이름이 겹치고(공백·'물류센터' 등 빼고 3글자 이상) 2km 안이면 같은 자산으로 봄 */
+  function lotKeys(addr) {
+    var out = [], dong = '', san = '';
+    String(addr || '').replace(/\([^)]*\)/g, ' ').replace(/번지/g, ' ').replace(/외(\s|,|$)/g, ' ').split(/[\s,·/]+/).forEach(function (t) {
+      if (!t) return;
+      if (t === '산') { san = '산'; return; }
+      if (/^[가-힣0-9]+(동|리|가)$/.test(t) && !/^\d+$/.test(t)) { dong = t; san = ''; return; }
+      var m = /^(산?\d+(-\d+)?)$/.exec(t);
+      if (m && dong) { out.push(dong + ' ' + san + m[1].replace(/-0$/, '')); san = ''; }
+      else if (!m) { if (/(로|길|시|군|구|읍|면|도)$/.test(t)) dong = /(읍|면)$/.test(t) ? dong : ''; }
+    });
+    return out;
+  }
+  function centerLotKeys(r) {
+    if (r._lk) return r._lk;
+    var C = S.data.centers, ks = {};
+    [r.v].concat(r.kids || []).forEach(function (v) {
+      var x = { v: v }, dong = clean(g(C, x, '동리')) || clean(g(C, x, '구읍면')).split(' ').pop(), bon = clean(g(C, x, '본번')), bu = clean(g(C, x, '부번'));
+      if (dong && bon && bon !== '0') ks[dong + ' ' + bon + (bu && bu !== '0' ? '-' + bu : '')] = 1;
+      lotKeys(g(C, x, '소재지(지번)')).forEach(function (k) { ks[k] = 1; });
+    });
+    return (r._lk = ks);
+  }
+  function coreNm(n) { return String(n || '').replace(/\s+/g, '').replace(/\(.*?\)/g, '').replace(/(물류센터|물류창고|로지스틱스센터|로지스틱스파크|로지스틱스|물류단지|센터|창고|물류)/g, '').toLowerCase(); }
+  function dealsOf(r) {
+    var D = S.data.deals;
+    if (!D || !D.rows) return [];
+    var C = S.data.centers, ck = centerLotKeys(r), tot = r.area, cn = coreNm(r.name);
+    (r.kids || []).forEach(function (v) { tot += num(g(C, { v: v }, '연면적(평)')) || 0; });
+    var out = D.rows.filter(function (d) {
+      if (!d._lk) d._lk = lotKeys(g(D, d, '주소'));
+      var ratio = d.area ? d.area / Math.max(tot, 1) : 1;
+      if (d._lk.some(function (k) { return ck[k]; }) && ratio >= 0.33 && ratio <= 3) return true;   // 같은 번지에 다른 건물이 여럿인 경우 면적이 너무 다르면 제외
+      if (!hasXY(r) || !hasXY(d)) return false;
+      var m = dist(r, d);
+      if (m <= 100 && (d.area ? d.area / Math.max(tot, 1) >= 0.7 && d.area / Math.max(tot, 1) <= 1.4 : m <= 60)) return true;
+      var dn = coreNm(d.name);
+      return m <= 2000 && cn.length >= 3 && dn.length >= 3 && (dn.indexOf(cn) >= 0 || cn.indexOf(dn) >= 0);
+    });
+    var key = function (d) { return d.when === '진행중' ? '9999' : (d.year || '0000') + String(d.when || ''); };
+    return out.sort(function (a, b) { return key(b).localeCompare(key(a)); });
+  }
+  function dealMini(list) {
+    var D = S.data.deals;
+    var h = '<table class="subtable dealmini"><thead><tr><th>시점</th><th>매도인</th><th>매수인</th></tr></thead><tbody>';
+    list.slice(0, 8).forEach(function (d) {
+      var inv = clean(g(D, d, '투자자')), buy = clean(g(D, d, '매수자'));
+      h += '<tr><td><button class="linkbtn" data-jump="deals:' + d.id + '" title="' + esc(d.name) + ' 거래 보기">' + esc(d.when || '-') + '</button></td><td>' + esc(clean(g(D, d, '매도자')) || '-') + '</td><td>' + esc(buy || '-') +
+        (inv && inv !== '-' && inv !== buy ? ' <span class="muted">(' + esc(inv) + ')</span>' : '') + '</td></tr>';
+    });
+    h += '</tbody></table>';
+    if (list.length > 8) h += '<p class="muted" style="margin:4px 0 0">외 ' + (list.length - 8) + '건</p>';
+    return h + '<p class="muted dmnote">거래사례 기준 · 시점을 누르면 그 거래로 이동</p>';
   }
 
   function related(r, otherKind, title) {

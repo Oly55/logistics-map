@@ -339,3 +339,8 @@ body.fs-lock{overflow:hidden}
   .maptip{top:auto;bottom:30px;max-width:calc(100% - 24px)}
   .viewseg button,.maptype button{padding:5px 8px;font-size:.74rem}
 }
+/* 센터 상세 '거래 정보'의 거래사례 요약 */
+.dealmini{width:100%;font-size:.8rem}
+.dealmini th{font-weight:600;color:var(--muted);text-align:left}
+.dealmini td{vertical-align:top;word-break:keep-all}
+.dmnote{margin:4px 0 8px;font-size:.72rem}
