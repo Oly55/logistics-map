@@ -314,7 +314,7 @@
     if (S.map) return;
     var k = window.kakao.maps;
     S.map = new k.Map($('map'), { center: new k.LatLng(37.33, 127.22), level: 10 });
-    S.map.addControl(new k.ZoomControl(), k.ControlPosition.RIGHT);
+    S.map.addControl(new k.ZoomControl(), k.ControlPosition.BOTTOMRIGHT);   // 오른쪽 위 도구 버튼과 겹치지 않게 아래로
     // 일반 / 위성(스카이뷰 + 도로·지명) 전환 — 마지막 선택을 기억
     function setMapType(t) {
       S.map.setMapTypeId(t === 'sky' ? k.MapTypeId.HYBRID : k.MapTypeId.ROADMAP);
