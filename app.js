@@ -545,6 +545,24 @@
     if (S.info) { S.info.ov.setMap(null); S.info = null; }
   }
 
+  // 박스 안에서 휠·터치 스크롤이 지도 확대·이동으로 넘어가지 않게 하고, 박스가 지도 밖으로 잘리면 지도를 옮겨 다 보이게
+  function boxEvents(wrap) {
+    ['wheel', 'mousewheel', 'DOMMouseScroll', 'touchstart', 'touchmove', 'touchend', 'dblclick'].forEach(function (t) {
+      wrap.addEventListener(t, function (e) { e.stopPropagation(); }, { passive: true });
+    });
+  }
+  function fitBox(wrap) {
+    setTimeout(function () {
+      var box = wrap.querySelector('.ibox'), mapEl = $('map');
+      if (!box || !mapEl || !S.map) return;
+      var b = box.getBoundingClientRect(), m = mapEl.getBoundingClientRect(), dy = 0, dx = 0;
+      if (b.top < m.top + 8) dy = b.top - (m.top + 8);
+      if (b.left < m.left + 8) dx = b.left - (m.left + 8);
+      else if (b.right > m.right - 8) dx = b.right - (m.right - 8);
+      if (dx || dy) S.map.panBy(dx, dy);
+    }, 0);
+  }
+
   // 같은 위치에 여러 곳이 묶인 원을 클릭하면 목록 박스 → 하나를 고르면 그 센터 박스·세부 내용
   function openCluster(cl) {
     hideHover();
@@ -562,9 +580,11 @@
       b.addEventListener('click', function (e) { e.stopPropagation(); select(cl.rs[Number(b.getAttribute('data-i'))], false); });
     });
     wrap.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+    boxEvents(wrap);
     var ov = new k.CustomOverlay({ position: new k.LatLng(rep0.lat, rep0.lng), content: wrap, xAnchor: 0.5, yAnchor: 1, zIndex: 100000, clickable: true });
     ov.setMap(S.map);
     S.info = { ov: ov, r: null, cl: cl };
+    fitBox(wrap);
   }
 
   function openInfo(r) {
@@ -584,9 +604,11 @@
       back.addEventListener('click', function (e) { e.stopPropagation(); openCluster(cl); });
       wrap.querySelector('.ibox').appendChild(back);
     }
+    boxEvents(wrap);
     var ov = new k.CustomOverlay({ position: new k.LatLng(anchor.lat, anchor.lng), content: wrap, xAnchor: 0.5, yAnchor: 1, zIndex: 100000, clickable: true });
     ov.setMap(S.map);
     S.info = { ov: ov, r: r };
+    fitBox(wrap);
   }
 
   function row(label, val) { return has(val) ? '<tr><td>' + esc(label) + '</td><td>' + esc(val) + '</td></tr>' : ''; }
