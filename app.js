@@ -888,7 +888,7 @@
   function goView(v) {
     var k = window.kakao.maps;
     if (v === 'kr') { S.map.setLevel(13); S.map.setCenter(new k.LatLng(36.3, 127.8)); return; }
-    if (v === 'yn') { S.map.setBounds(new k.LatLngBounds(new k.LatLng(34.95, 127.85), new k.LatLng(36.65, 129.45)), 20, 20, 20, 20); return; }
+    if (v === 'yn') { S.map.setLevel(11); S.map.setCenter(new k.LatLng(35.6, 128.75)); return; }   // 부산·울산·경남 동부 ~ 대구·구미·포항
     S.map.setLevel(10); S.map.setCenter(new k.LatLng(37.33, 127.22));
   }
   function toolBtn(t, on) { var b = document.querySelector('.maptools2 [data-tool="' + t + '"]'); if (b) b.classList.toggle('on', !!on); }
