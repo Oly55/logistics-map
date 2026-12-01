@@ -344,3 +344,22 @@ body.fs-lock{overflow:hidden}
 .dealmini th{font-weight:600;color:var(--muted);text-align:left}
 .dealmini td{vertical-align:top;word-break:keep-all}
 .dmnote{margin:4px 0 8px;font-size:.72rem}
+/* 세부내용 코멘트 */
+.cmtbox h4{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px}
+.cmthint{font-size:.74rem;font-weight:400;color:var(--muted)}
+.cmtlist{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.cmt{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fbfcfd;font-size:.82rem}
+.cmthead{display:flex;align-items:center;gap:8px;font-size:.74rem;margin-bottom:3px}
+.cst{padding:0 7px;border-radius:9px;font-size:.7rem;font-weight:600;border:1px solid}
+.cst-open{color:#b45309;border-color:#f0d2a0;background:#fff7e8}
+.cst-done{color:#0f7b55;border-color:#a8dcc6;background:#ecf9f3}
+.cst-hold{color:#6b7280;border-color:#d4d8df;background:#f4f5f7}
+.cmttext{white-space:normal;word-break:keep-all;line-height:1.5}
+.cmtmemo{margin-top:3px;font-size:.74rem;color:var(--muted)}
+.cmtform textarea{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;font-size:.84rem;resize:vertical;min-height:54px}
+.cmtform textarea:focus,.cmtrow input:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+.cmtrow{display:flex;align-items:center;gap:8px;margin-top:6px}
+.cmtrow input{width:130px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;font:inherit;font-size:.8rem}
+.cmtrow .muted{flex:1;font-size:.76rem}
+.cmtrow button{padding:6px 14px;border:0;border-radius:6px;background:var(--accent);color:#fff;font-size:.8rem;font-weight:600;cursor:pointer}
+.cmtrow button:disabled{opacity:.5;cursor:default}

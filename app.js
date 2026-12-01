@@ -108,6 +108,7 @@
       $('gate').hidden = true;
       S.pw = pw;
       logAccess();
+      loadComments();
       prep(d);
       renderNews(d.news || []);
       S.kakaoKey = CFG.kakaoKey || d.kakaoJsKey || '';
@@ -1693,7 +1694,9 @@
     var el = $('detail');
     var h = '';
     if (r.kind === 'centers') h = centerDetail(r); else if (r.kind === 'wh') h = whDetail(r); else if (r.kind === 'pipe') h = pipeDetail(r); else h = dealDetail(r);
-    el.innerHTML = h;
+    el.innerHTML = h + '<div id="cmtWrap">' + commentBox(r) + '</div>';
+    S.detailR = r;
+    bindComment(r);
     el.querySelectorAll('[data-jump]').forEach(function (b) {
       b.addEventListener('click', function () {
         var p = b.getAttribute('data-jump').split(':');
@@ -1704,6 +1707,73 @@
         select(target, true);
         $('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
       });
+    });
+  }
+
+  /* ---------------- 코멘트(세부내용 맨 아래) ----------------
+     오류·수정 필요사항을 남기면 서버(cmt=1)가 별도 시트 '물류지도 코멘트'에 한 줄씩 쌓음 → 나중에 시트에서 모아 검토·반영(상태 열)
+     대상 키: 센터 = 건축물대장PK(없으면 시트 행), 거래사례 = 시트 행, 파이프라인 = 인허가PK(없으면 행), 창고업 = 사업장명|주소 */
+  var TAB_NAME = { centers: '물류센터 DB', deals: '거래사례', pipe: '공급 파이프라인', wh: '물류창고업 등록' };
+  function apiUrl(q) { return CFG.apiUrl + (CFG.apiUrl.indexOf('?') >= 0 ? '&' : '?') + q + '&k=' + encodeURIComponent(S.pw || '') + '&t=' + Date.now(); }
+  function loadComments() {
+    fetch(apiUrl('cmts=1')).then(function (res) { return res.json(); }).then(function (d) {
+      if (!d || !d.ok) return;
+      S.cmts = d.rows || [];
+      if (S.detailR && $('cmtWrap')) { $('cmtWrap').innerHTML = commentBox(S.detailR); bindComment(S.detailR); }
+    }).catch(function () { });
+  }
+  function itemKey(r) {
+    var pk = '';
+    if (r.kind === 'centers') pk = clean(g(S.data.centers, r, '건축물대장PK'));
+    else if (r.kind === 'pipe' && S.data.pipe) pk = clean(g(S.data.pipe, r, '인허가PK'));
+    if (pk) return 'pk:' + pk;
+    if (r.kind === 'wh') return 'wh:' + String(r.name || '').slice(0, 40) + '|' + String(r.addr || '').slice(0, 60);
+    return 'row:' + r.r;
+  }
+  function itemAddr(r) {
+    if (r.kind === 'centers') return r.jibun || clean(g(S.data.centers, r, '소재지(도로명)'));
+    if (r.kind === 'deals') return clean(g(S.data.deals, r, '주소'));
+    if (r.kind === 'pipe' && S.data.pipe) return clean(g(S.data.pipe, r, '소재지(지번)'));
+    return r.addr || '';
+  }
+  function commentsFor(r) {
+    var tab = TAB_NAME[r.kind], key = itemKey(r);
+    return (S.cmts || []).filter(function (c) {
+      return c.tab === tab && (c.key === key || (c.key.indexOf('row:') === 0 && key.indexOf('row:') === 0 && c.name === r.name));
+    });
+  }
+  function commentBox(r) {
+    var list = commentsFor(r);
+    var h = '<div class="box mt cmtbox"><h4>코멘트' + (list.length ? ' <span class="muted">· ' + list.length + '건</span>' : '') +
+      '<span class="cmthint">오류·수정 필요사항을 남겨 두면 시트에 모아 두었다가 한꺼번에 검토합니다</span></h4>';
+    if (list.length) {
+      h += '<div class="cmtlist">';
+      list.slice().reverse().forEach(function (c) {
+        var st = c.st || '미반영';
+        h += '<div class="cmt"><div class="cmthead"><span class="cst cst-' + (st === '반영' ? 'done' : st === '미반영' ? 'open' : 'hold') + '">' + esc(st) + '</span><span class="muted">' + esc(c.at) + (c.who ? ' · ' + esc(c.who) : '') + ' · #' + esc(String(c.no)) + '</span></div>' +
+          '<div class="cmttext">' + esc(c.text).replace(/\n/g, '<br>') + '</div>' + (c.memo ? '<div class="cmtmemo">처리: ' + esc(c.memo) + '</div>' : '') + '</div>';
+      });
+      h += '</div>';
+    }
+    h += '<div class="cmtform"><textarea id="cmtText" maxlength="500" rows="2" placeholder="예) 연면적이 실제와 다름(실제 약 3.2만평) / 소유자가 ○○로 바뀜 / 위치가 한 블록 옆"></textarea>' +
+      '<div class="cmtrow"><input id="cmtWho" maxlength="20" placeholder="작성자(선택)" value="' + esc(loadStore('lmap_who') || '') + '"><span class="muted" id="cmtMsg"></span><button type="button" id="cmtSend">남기기</button></div></div></div>';
+    return h;
+  }
+  function bindComment(r) {
+    var btn = $('cmtSend');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      var text = ($('cmtText').value || '').trim(), who = ($('cmtWho').value || '').trim();
+      if (!text) { $('cmtMsg').textContent = '내용을 적어 주세요'; return; }
+      store('lmap_who', who || null);
+      btn.disabled = true; $('cmtMsg').textContent = '저장 중…';
+      var q = 'cmt=1&tab=' + encodeURIComponent(TAB_NAME[r.kind]) + '&name=' + encodeURIComponent(String(r.name || '').slice(0, 120)) + '&row=' + encodeURIComponent(r.r || '') +
+        '&key=' + encodeURIComponent(itemKey(r)) + '&addr=' + encodeURIComponent(String(itemAddr(r)).slice(0, 150)) + '&who=' + encodeURIComponent(who) + '&dev=' + devId() + '&text=' + encodeURIComponent(text);
+      fetch(apiUrl(q)).then(function (res) { return res.json(); }).then(function (d) {
+        if (!d || !d.ok) throw new Error((d && d.message) || '저장 실패');
+        (S.cmts = S.cmts || []).push(d.c);
+        if (S.detailR === r && $('cmtWrap')) { $('cmtWrap').innerHTML = commentBox(r); bindComment(r); $('cmtMsg').textContent = '저장했습니다'; }
+      }).catch(function (e) { btn.disabled = false; $('cmtMsg').textContent = '저장하지 못했습니다 — ' + (e && e.message || '네트워크 오류'); });
     });
   }
 
