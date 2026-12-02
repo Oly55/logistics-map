@@ -424,7 +424,7 @@
       el.style.background = colorOf(r);
       el.addEventListener('mouseenter', function () { showHover(cl.rs); });
       el.addEventListener('mouseleave', hideHover);
-      el.addEventListener('click', function (e) { e.stopPropagation(); if (cl.rs.length > 1) openCluster(cl); else select(r, false); });
+      el.addEventListener('click', function (e) { e.stopPropagation(); if (cl.rs.length > 1) openCluster(cl, true); else select(r, false); });
       var ov = new k.CustomOverlay({ position: new k.LatLng(r.lat, r.lng), content: el, xAnchor: 0.5, yAnchor: 0.5, zIndex: 10 + i, clickable: true });
       ov.setMap(S.map);
       S.dots.push({ ov: ov, el: el, r: r, rs: cl.rs });
@@ -534,7 +534,7 @@
     S.dots.forEach(function (d) { d.el.classList.toggle('sel', (d.rs || [d.r]).indexOf(r) >= 0); });
     if (hasXY(r)) {
       if (pan) S.map.panTo(new window.kakao.maps.LatLng(r.lat, r.lng));
-      openInfo(r);
+      openInfo(r, !pan);   // 원을 직접 누른 경우만 박스가 잘리지 않게 지도 보정(목록·이동 버튼은 panTo로 가운데)
     } else {
       closeInfo();
     }
@@ -552,20 +552,27 @@
       wrap.addEventListener(t, function (e) { e.stopPropagation(); }, { passive: true });
     });
   }
+  // 사용자가 원을 직접 눌러 박스를 열 때만 부름(탭 전환·필터·확대축소로 다시 그릴 때는 지도를 움직이지 않음)
+  // 박스가 아직 자리를 못 잡았거나(크기 0·지도 밖) 지도보다 크면 건드리지 않음 → 지도가 엉뚱하게 좌상단으로 튀던 문제(12/02)
   function fitBox(wrap) {
     setTimeout(function () {
       var box = wrap.querySelector('.ibox'), mapEl = $('map');
-      if (!box || !mapEl || !S.map) return;
+      if (!box || !mapEl || !S.map || !box.isConnected) return;
       var b = box.getBoundingClientRect(), m = mapEl.getBoundingClientRect(), dy = 0, dx = 0;
-      if (b.top < m.top + 8) dy = b.top - (m.top + 8);
-      if (b.left < m.left + 8) dx = b.left - (m.left + 8);
-      else if (b.right > m.right - 8) dx = b.right - (m.right - 8);
-      if (dx || dy) S.map.panBy(dx, dy);
-    }, 0);
+      if (!b.width || !b.height || !m.width || !m.height) return;
+      if (b.bottom <= m.top || b.top >= m.bottom || b.right <= m.left || b.left >= m.right) return;   // 지도와 겹치지 않음 = 아직 배치 전
+      if (b.height < m.height - 16 && b.top < m.top + 8) dy = b.top - (m.top + 8);
+      if (b.width < m.width - 16) {
+        if (b.left < m.left + 8) dx = b.left - (m.left + 8);
+        else if (b.right > m.right - 8) dx = b.right - (m.right - 8);
+      }
+      dx = Math.max(-b.width, Math.min(b.width, dx)); dy = Math.max(-b.height, dy);
+      if (Math.abs(dx) >= 2 || Math.abs(dy) >= 2) S.map.panBy(Math.round(dx), Math.round(dy));
+    }, 60);
   }
 
   // 같은 위치에 여러 곳이 묶인 원을 클릭하면 목록 박스 → 하나를 고르면 그 센터 박스·세부 내용
-  function openCluster(cl) {
+  function openCluster(cl, fit) {
     hideHover();
     closeInfo();
     var k = window.kakao.maps, rep0 = cl.rep;
@@ -585,10 +592,10 @@
     var ov = new k.CustomOverlay({ position: new k.LatLng(rep0.lat, rep0.lng), content: wrap, xAnchor: 0.5, yAnchor: 1, zIndex: 100000, clickable: true });
     ov.setMap(S.map);
     S.info = { ov: ov, r: null, cl: cl };
-    fitBox(wrap);
+    if (fit) fitBox(wrap);
   }
 
-  function openInfo(r) {
+  function openInfo(r, fit) {
     closeInfo();
     var k = window.kakao.maps;
     var cl = (S.clusterOf || {})[r.id], anchor = cl ? cl.rep : r;
@@ -602,14 +609,14 @@
       var back = document.createElement('button');
       back.className = 'go back';
       back.textContent = '← 같은 위치 ' + cl.rs.length + '곳 목록';
-      back.addEventListener('click', function (e) { e.stopPropagation(); openCluster(cl); });
+      back.addEventListener('click', function (e) { e.stopPropagation(); openCluster(cl, true); });
       wrap.querySelector('.ibox').appendChild(back);
     }
     boxEvents(wrap);
     var ov = new k.CustomOverlay({ position: new k.LatLng(anchor.lat, anchor.lng), content: wrap, xAnchor: 0.5, yAnchor: 1, zIndex: 100000, clickable: true });
     ov.setMap(S.map);
     S.info = { ov: ov, r: r };
-    fitBox(wrap);
+    if (fit) fitBox(wrap);
   }
 
   function row(label, val) { return has(val) ? '<tr><td>' + esc(label) + '</td><td>' + esc(val) + '</td></tr>' : ''; }
