@@ -717,16 +717,16 @@
       var empty = !$('fq').value.trim();
       $('fclr').hidden = !$('fq').value;
       if (empty) clearSearchPin();
-      timer = setTimeout(function () { f.q = $('fq').value; draw(); if (empty) restoreView(); }, 250);
+      timer = setTimeout(function () { f.q = $('fq').value; draw(); }, 250);
     });
-    // × : 검색어·핀·경계를 지우고 모든 원을 다시 표시, 지도는 검색 전 위치·확대 단계로 (12/11 사용자 요청)
+    // × : 검색어·핀·경계를 지우고 모든 원을 다시 표시, 지도는 지금 위치 그대로 (12/11 사용자 요청)
     $('fclr').addEventListener('click', function () {
       clearTimeout(timer);
       $('fq').value = ''; $('fclr').hidden = true;
       S.searchSeq = (S.searchSeq || 0) + 1;   // 진행 중인 지역 조회 결과는 버림
       clearSearchPin();
       var sm = $('smsg'); if (sm) sm.style.display = 'none';
-      f.q = ''; draw(); restoreView();
+      f.q = ''; draw();
       $('fq').focus();
     });
     $('fq').addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('fq').value) { e.preventDefault(); $('fclr').click(); } });
@@ -739,7 +739,6 @@
     var q = ($('fq').value || '').trim(), k = window.kakao && window.kakao.maps;
     clearSearchPin();
     if (!q || !k || !S.map) return;
-    if (!S.preView) S.preView = { c: S.map.getCenter(), l: S.map.getLevel() };   // 검색 지우면 돌아갈 위치
     var seq = S.searchSeq = (S.searchSeq || 0) + 1;
     findRegions(q, function (regs) { if (seq === S.searchSeq) searchGo2(q, k, regs); });
   }
@@ -809,11 +808,6 @@
         searchMsg('맞는 항목도, 찾을 수 있는 주소도 없습니다');
       });
     });
-  }
-  function restoreView() {
-    if (!S.preView || !S.map) return;
-    S.map.setLevel(S.preView.l); S.map.setCenter(S.preView.c);
-    S.preView = null;
   }
   function clearSearchPin() { if (S.searchPin) { S.searchPin.setMap(null); S.searchPin = null; } clearRegions(); }
 
