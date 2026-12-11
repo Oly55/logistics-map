@@ -696,7 +696,7 @@
     });
     h += '</div><input class="num" id="fmin" type="number" placeholder="최소(평)" value="' + (f.min != null && f.min !== '' ? f.min : '') + '">';
     h += '<span class="muted">~</span><input class="num" id="fmax" type="number" placeholder="최대(평)" value="' + (f.max != null && f.max !== '' ? f.max : '') + '"></div>';
-    h += '<div class="fgroup"><input class="search" id="fq" placeholder="' + (S.tab === 'centers' ? '건물명 · 소유자 · 주소 · 지역 검색' : S.tab === 'wh' ? '사업장명 · 업체 · 주소 · 지역 검색' : S.tab === 'pipe' ? '건물명 · 주소 · 지역 · 메모 검색' : '프로젝트 · 주소 · 매도/매수자 · 지역 검색') + '" value="' + esc(f.q) + '"><button class="sgo" id="fgo" type="button" title="검색어 위치로 지도 이동 (Enter)">이동</button></div>';
+    h += '<div class="fgroup"><span class="sbox"><input class="search" id="fq" placeholder="' + (S.tab === 'centers' ? '건물명 · 소유자 · 주소 · 지역 검색' : S.tab === 'wh' ? '사업장명 · 업체 · 주소 · 지역 검색' : S.tab === 'pipe' ? '건물명 · 주소 · 지역 · 메모 검색' : '프로젝트 · 주소 · 매도/매수자 · 지역 검색') + '" value="' + esc(f.q) + '"><button class="sclr" id="fclr" type="button" title="검색 지우기 · 지도 원래대로" aria-label="검색 지우기"' + (f.q ? '' : ' hidden') + '>×</button></span><button class="sgo" id="fgo" type="button" title="검색어 위치로 지도 이동 (Enter)">이동</button></div>';
     h += '<div class="count" id="count"></div>';
     var el = $('filters');
     el.innerHTML = h;
@@ -712,7 +712,24 @@
     };
     $('fmin').addEventListener('change', onNum); $('fmax').addEventListener('change', onNum);
     var timer = null;
-    $('fq').addEventListener('input', function () { clearTimeout(timer); if (!$('fq').value.trim()) clearSearchPin(); timer = setTimeout(function () { f.q = $('fq').value; draw(); }, 250); });
+    $('fq').addEventListener('input', function () {
+      clearTimeout(timer);
+      var empty = !$('fq').value.trim();
+      $('fclr').hidden = !$('fq').value;
+      if (empty) clearSearchPin();
+      timer = setTimeout(function () { f.q = $('fq').value; draw(); if (empty) restoreView(); }, 250);
+    });
+    // × : 검색어·핀·경계를 지우고 모든 원을 다시 표시, 지도는 검색 전 위치·확대 단계로 (12/11 사용자 요청)
+    $('fclr').addEventListener('click', function () {
+      clearTimeout(timer);
+      $('fq').value = ''; $('fclr').hidden = true;
+      S.searchSeq = (S.searchSeq || 0) + 1;   // 진행 중인 지역 조회 결과는 버림
+      clearSearchPin();
+      var sm = $('smsg'); if (sm) sm.style.display = 'none';
+      f.q = ''; draw(); restoreView();
+      $('fq').focus();
+    });
+    $('fq').addEventListener('keydown', function (e) { if (e.key === 'Escape' && $('fq').value) { e.preventDefault(); $('fclr').click(); } });
     $('fq').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(timer); searchGo(); } });
     $('fgo').addEventListener('click', function () { clearTimeout(timer); searchGo(); });
   }
@@ -722,6 +739,7 @@
     var q = ($('fq').value || '').trim(), k = window.kakao && window.kakao.maps;
     clearSearchPin();
     if (!q || !k || !S.map) return;
+    if (!S.preView) S.preView = { c: S.map.getCenter(), l: S.map.getLevel() };   // 검색 지우면 돌아갈 위치
     var seq = S.searchSeq = (S.searchSeq || 0) + 1;
     findRegions(q, function (regs) { if (seq === S.searchSeq) searchGo2(q, k, regs); });
   }
@@ -791,6 +809,11 @@
         searchMsg('맞는 항목도, 찾을 수 있는 주소도 없습니다');
       });
     });
+  }
+  function restoreView() {
+    if (!S.preView || !S.map) return;
+    S.map.setLevel(S.preView.l); S.map.setCenter(S.preView.c);
+    S.preView = null;
   }
   function clearSearchPin() { if (S.searchPin) { S.searchPin.setMap(null); S.searchPin = null; } clearRegions(); }
 

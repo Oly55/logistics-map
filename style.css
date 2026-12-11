@@ -57,6 +57,11 @@ button{cursor:pointer}
 .flabel{font-size:.8rem;color:var(--muted)}
 .num{width:84px;padding:5px 8px;border:1px solid var(--line);border-radius:8px;font-family:var(--f-mono);font-size:.8rem;text-align:right;background:#fff}
 .search{width:240px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;font-size:.84rem;background:#fff}
+.sbox{position:relative;display:inline-flex;align-items:center}
+.sbox .search{padding-right:30px}
+.sclr{position:absolute;right:5px;top:50%;transform:translateY(-50%);width:22px;height:22px;border:0;border-radius:50%;background:#e9ecef;color:#495057;font-size:15px;line-height:22px;padding:0;cursor:pointer;text-align:center}
+.sclr:hover{background:#ced4da;color:#212529}
+.sclr[hidden]{display:none}
 .num:focus,.search:focus,select:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
 .count{margin-left:auto;font-size:.8rem;color:var(--muted);white-space:nowrap}
 .count b{font-family:var(--f-mono);color:var(--fg);font-weight:600}
@@ -246,6 +251,7 @@ body.fs-lock{overflow:hidden}
   .page-head{flex-direction:column;gap:12px}
   .kpis{grid-template-columns:repeat(2,1fr)}
   .search{width:100%}
+  .sbox{flex:1 1 auto;min-width:0}
   .count{margin-left:0}
 }
 /* 다른 지도 위치(작은 점) — 클릭·마우스오버 없음 */
