@@ -112,7 +112,7 @@
       prep(d);
       renderNews(d.news || []);
       S.kakaoKey = CFG.kakaoKey || d.kakaoJsKey || '';
-      loadKakao(function () { initMap(); switchTab(S.tab); });
+      loadKakao(function () { initMap(); if (S.view !== 'mkt') switchTab(S.tab); else S.mapC = S.map.getCenter(); });
     }).catch(function (err) {
       $('go').disabled = false;
       showGate('서버에 연결하지 못했습니다. (' + (err && err.message ? err.message : err) + ')');
@@ -1686,6 +1686,8 @@
   }
 
   function switchTab(tab) {
+    if (tab === 'mkt') { showMkt(true); return; }
+    if (S.view === 'mkt') showMkt(false);
     S.tab = tab;
     setSrc(tab);
     clearSearchPin();
@@ -2114,6 +2116,328 @@
     el.innerHTML = h + '</div>';
     el.querySelectorAll('[data-ncat]').forEach(function (b) { b.addEventListener('click', function () { renderNews(items, b.getAttribute('data-ncat')); }); });
   }
+
+
+  /* ---------------- 금융지표 탭 (2026-12-16) ----------------
+     서버 set=mkt: 한국은행 ECOS(기준금리·CD·국고채 3/10년·회사채 AA-·원/달러), 뉴욕 연준 SOFR, FRED 미 국채 10년 — 최근 3년 일별.
+     지도·목록은 숨기고 카드(값·변화·스파크라인) + 추이 차트(그룹·기간 선택, 마우스 오버 툴팁, 표 보기)를 보여 줌.
+     S.tab(지도 탭)은 그대로 두고 S.view = 'mkt'로만 구분 → 지도 쪽 코드에 영향 없음 */
+  var MK_DEF = {
+    base: { name: '기준금리', unit: '%', src: '한국은행', step: true },
+    cd: { name: 'CD 91일', unit: '%', src: '한국은행' },
+    ktb3: { name: '국고채 3년', unit: '%', src: '한국은행' },
+    ktb10: { name: '국고채 10년', unit: '%', src: '한국은행' },
+    corp: { name: '회사채 3년 AA-', unit: '%', src: '한국은행' },
+    sofr: { name: 'SOFR', unit: '%', src: '뉴욕 연준' },
+    ust10: { name: '미 국채 10년', unit: '%', src: 'FRED' },
+    usdkrw: { name: '원/달러 환율', unit: '원', src: '한국은행' },
+    credit: { name: '신용스프레드', sub: '회사채 AA- − 국고채 3년', unit: 'bp', src: '한국은행 값으로 계산', calc: ['corp', 'ktb3'] },
+    term: { name: '장단기 금리차', sub: '국고채 10년 − 3년', unit: 'bp', src: '한국은행 값으로 계산', calc: ['ktb10', 'ktb3'] }
+  };
+  var MK_CARDS = ['base', 'cd', 'ktb3', 'ktb10', 'corp', 'sofr', 'ust10', 'usdkrw', 'credit', 'term'];
+  // 그룹 안 색 순서 = 검증한 범주형 팔레트 순서(인접 색 색각 구분 통과). 같은 지표는 그룹이 달라도 같은 색
+  var MK_GROUPS = [
+    { id: 'kr', name: '국내 금리', ids: ['base', 'cd', 'ktb3', 'ktb10', 'corp'], colors: ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4'] },
+    { id: 'krus', name: '한·미 금리', ids: ['base', 'ktb10', 'sofr', 'ust10'], colors: ['#2a78d6', '#eda100', '#008300', '#6250d6'] },
+    { id: 'spr', name: '금리차', ids: ['credit', 'term'], colors: ['#2a78d6', '#eb6834'] },
+    { id: 'fx', name: '환율', ids: ['usdkrw'], colors: ['#2a78d6'] }
+  ];
+  var MK_PERIODS = [['3m', '3개월', 91], ['6m', '6개월', 183], ['1y', '1년', 365], ['3y', '3년', 1096]];
+  var MK = { raw: null, ser: {}, period: loadStore('lmap_mkp') || '6m', group: 'kr', hide: {}, focus: null, table: false, loading: false };
+
+  function mkDate(s) { s = String(s); return Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)); }
+  function mkYmd(t, withYear) { var d = new Date(t); return (withYear ? String(d.getUTCFullYear()).slice(2) + '.' : '') + (d.getUTCMonth() + 1) + '.' + d.getUTCDate(); }
+  // 값 표시: 금리는 소수 2~3자리(국고채는 3자리), 환율 1자리, bp는 정수
+  function mkVal(id, v, plain) {
+    if (v == null || !isFinite(v)) return '-';
+    var u = MK_DEF[id].unit;
+    if (u === 'bp') return Math.round(v) + (plain ? 'bp' : '<small>bp</small>');
+    if (u === '원') return v.toLocaleString('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + (plain ? '원' : '<small>원</small>');
+    var s = v.toFixed(3).replace(/0$/, '');
+    return s + (plain ? '%' : '<small>%</small>');
+  }
+  // 변화: 금리·금리차 = bp, 환율 = 원(%)
+  function mkChg(id, d) {
+    if (d == null || !isFinite(d)) return { t: '-', cls: 'flat' };
+    var u = MK_DEF[id].unit, cls = Math.abs(d) < 1e-9 ? 'flat' : d > 0 ? 'up' : 'down';
+    var sign = cls === 'up' ? '+' : cls === 'down' ? '−' : '';
+    var t = u === '원' ? sign + Math.abs(d).toLocaleString('ko-KR', { maximumFractionDigits: 1 }) + '원' : sign + Math.round(Math.abs(u === 'bp' ? d : d * 100)) + 'bp';
+    if (cls === 'flat') t = u === '원' ? '0원' : '0bp';
+    return { t: t, cls: cls };
+  }
+  // 날짜 t 이전(포함) 마지막 값
+  function mkAt(arr, t) {
+    var lo = 0, hi = arr.length - 1, ans = -1;
+    while (lo <= hi) { var m = (lo + hi) >> 1; if (arr[m].t <= t) { ans = m; lo = m + 1; } else hi = m - 1; }
+    return ans < 0 ? null : arr[ans];
+  }
+  function mkPrep(d) {
+    MK.raw = d; MK.ser = {};
+    var S0 = d.series || {};
+    Object.keys(MK_DEF).forEach(function (id) {
+      var def = MK_DEF[id];
+      if (def.calc) {
+        var a = MK.ser[def.calc[0]], b = MK.ser[def.calc[1]];
+        if (!a || !b) { MK.ser[id] = null; return; }
+        var bm = {}; b.forEach(function (p) { bm[p.t] = p.v; });
+        MK.ser[id] = a.filter(function (p) { return bm[p.t] != null; }).map(function (p) { return { t: p.t, v: Math.round((p.v - bm[p.t]) * 1000) / 10 }; });
+        if (!MK.ser[id].length) MK.ser[id] = null;
+        return;
+      }
+      var x = S0[id];
+      MK.ser[id] = x && x.d && x.d.length ? x.d.map(function (p) { return { t: mkDate(p[0]), v: +p[1] }; }) : null;
+    });
+  }
+  function mkErr(id) {
+    var def = MK_DEF[id], x = MK.raw && MK.raw.series ? MK.raw.series[def.calc ? def.calc[0] : id] : null;
+    if (x && x.err === 'nokey') return 'ECOS 인증키 설정 필요';
+    return '자료를 받지 못했습니다' + (x && x.err && x.err !== 'empty' ? ' (' + x.err + ')' : '');
+  }
+  function mkDays() { for (var i = 0; i < MK_PERIODS.length; i++) if (MK_PERIODS[i][0] === MK.period) return MK_PERIODS[i][2]; return 183; }
+  function mkWin(arr) { if (!arr || !arr.length) return []; var from = arr[arr.length - 1].t - mkDays() * 864e5; return arr.filter(function (p) { return p.t >= from; }); }
+
+  function mkLoad(force) {
+    if (MK.loading || (MK.raw && !force)) { mkRender(); return; }
+    MK.loading = true;
+    $('mkt').innerHTML = '<p class="empty">시장 지표를 불러오는 중… (처음 한 번은 5~10초 걸릴 수 있습니다)</p>';
+    fetch(apiUrl('set=mkt'), { redirect: 'follow' }).then(function (r) { return r.json(); }).then(function (d) {
+      MK.loading = false;
+      if (!d || !d.ok || !d.series) { $('mkt').innerHTML = '<p class="empty">시장 지표를 불러오지 못했습니다. ' + esc((d && d.message) || '(서버에 금융지표 기능이 아직 배포되지 않았을 수 있습니다)') + '</p>'; return; }
+      mkPrep(d);
+      if (S.view === 'mkt') mkRender();
+    }).catch(function (err) {
+      MK.loading = false;
+      $('mkt').innerHTML = '<p class="empty">시장 지표를 불러오지 못했습니다. (' + esc(err && err.message ? err.message : err) + ')</p>';
+    });
+  }
+
+  function showMkt(on) {
+    if (on && S.view !== 'mkt' && S.map) { try { S.mapC = S.map.getCenter(); } catch (e) { /* noop */ } }
+    S.view = on ? 'mkt' : 'map';
+    document.body.classList.toggle('view-mkt', on);
+    $('mkt').hidden = !on;
+    Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (b) { b.classList.toggle('on', b.getAttribute('data-tab') === (on ? 'mkt' : S.tab)); });
+    if (on) {
+      clearSearchPin();
+      var el = $('srcNote');
+      if (!el) { setSrc(''); el = $('srcNote'); }
+      if (el) el.innerHTML = '<b>출처</b> 한국은행 경제통계시스템(ECOS) · 뉴욕 연방준비은행 · FRED(세인트루이스 연준)<span class="dot-sep">·</span><b>조사방법</b> 공식 공개 API에서 최근 3년 일별 값을 받아 6시간마다 갱신합니다. 금리차는 같은 날짜 값의 차이(bp)입니다.';
+      mkLoad(false);
+    } else if (S.map) {
+      var c = S.mapC;   // 숨겨 둔 동안 크기가 바뀌었을 수 있어 다시 맞춤(중심 유지)
+      setTimeout(function () { try { S.map.relayout(); if (c) S.map.setCenter(c); } catch (e) { /* noop */ } }, 30);
+    }
+  }
+
+  function mkSpark(arr) {
+    var w = 220, h = 44, p = 3;
+    if (!arr || arr.length < 2) return '<svg class="mkc-spark" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none"></svg>';
+    var t0 = arr[0].t, t1 = arr[arr.length - 1].t, lo = Infinity, hi = -Infinity;
+    arr.forEach(function (q) { if (q.v < lo) lo = q.v; if (q.v > hi) hi = q.v; });
+    if (hi - lo < 1e-9) { hi += 0.5; lo -= 0.5; }
+    var X = function (t) { return p + (t - t0) / Math.max(1, t1 - t0) * (w - p * 2); }, Y = function (v) { return p + (hi - v) / (hi - lo) * (h - p * 2); };
+    var d = arr.map(function (q, i) { return (i ? 'L' : 'M') + X(q.t).toFixed(1) + ' ' + Y(q.v).toFixed(1); }).join('');
+    var last = arr[arr.length - 1];
+    return '<svg class="mkc-spark" viewBox="0 0 ' + w + ' ' + h + '" preserveAspectRatio="none" aria-hidden="true">' +
+      '<path class="sp-area" d="' + d + 'L' + X(t1).toFixed(1) + ' ' + h + 'L' + X(t0).toFixed(1) + ' ' + h + 'Z"/>' +
+      '<path class="sp-line" d="' + d + '" vector-effect="non-scaling-stroke"/>' +
+      '<circle class="sp-dot" cx="' + X(last.t).toFixed(1) + '" cy="' + Y(last.v).toFixed(1) + '" r="3"/></svg>';
+  }
+  function mkCard(id) {
+    var def = MK_DEF[id], arr = MK.ser[id];
+    var name = '<span class="mkc-name">' + esc(def.name) + (def.sub ? '<em>' + esc(def.sub) + '</em>' : '') + '</span>';
+    if (!arr) return '<div class="mkc off" data-id="' + id + '"><div class="mkc-top">' + name + '</div><div class="mkc-none">' + esc(mkErr(id)) + '</div></div>';
+    var last = arr[arr.length - 1], prev = arr.length > 1 ? arr[arr.length - 2] : null;
+    var m1 = mkAt(arr, last.t - 30 * 864e5), y1 = mkAt(arr, last.t - 365 * 864e5);
+    var c0 = mkChg(id, prev ? last.v - prev.v : null), c1 = mkChg(id, m1 ? last.v - m1.v : null), c2 = mkChg(id, y1 ? last.v - y1.v : null);
+    var arrow = c0.cls === 'up' ? '▲ ' : c0.cls === 'down' ? '▼ ' : '';
+    var foc = MK.focus === id ? ' on' : '';
+    return '<button type="button" class="mkc' + foc + '" data-id="' + id + '" title="눌러서 아래 추이 차트에서 보기">' +
+      '<div class="mkc-top">' + name + '<span class="mkc-chg ' + c0.cls + '" title="직전 관측일 대비">' + arrow + c0.t.replace(/^[+−]/, '') + '</span></div>' +
+      '<div class="mkc-val">' + mkVal(id, last.v) + '</div>' +
+      '<div class="mkc-sub">1개월 <b class="' + c1.cls + '">' + c1.t + '</b><span class="dot-sep">·</span>1년 <b class="' + c2.cls + '">' + c2.t + '</b></div>' +
+      mkSpark(mkWin(arr)) +
+      '<div class="mkc-foot">' + esc(def.src) + '<span>' + mkYmd(last.t, true) + ' 기준</span></div></button>';
+  }
+
+  // 머리글 한 줄 요약
+  function mkTake() {
+    var s = MK.ser, parts = [];
+    var lastChange = function (arr) { for (var i = arr.length - 1; i > 0; i--) if (Math.abs(arr[i].v - arr[i - 1].v) > 1e-9) return arr[i]; return null; };
+    if (s.base) { var b = s.base[s.base.length - 1], lc = lastChange(s.base); parts.push('기준금리 <b>' + mkVal('base', b.v, true) + '</b>' + (lc ? '(' + mkYmd(lc.t, true) + ' 변경 후 유지)' : '')); }
+    if (s.ktb3) { var k = s.ktb3[s.ktb3.length - 1], k1 = mkAt(s.ktb3, k.t - 30 * 864e5); parts.push('국고채 3년 <b>' + mkVal('ktb3', k.v, true) + '</b>' + (k1 ? '(1개월 ' + mkChg('ktb3', k.v - k1.v).t + ')' : '')); }
+    if (s.credit) parts.push('신용스프레드 <b>' + mkVal('credit', s.credit[s.credit.length - 1].v, true) + '</b>');
+    if (s.usdkrw) parts.push('원/달러 <b>' + mkVal('usdkrw', s.usdkrw[s.usdkrw.length - 1].v, true) + '</b>');
+    if (s.sofr) parts.push('SOFR <b>' + mkVal('sofr', s.sofr[s.sofr.length - 1].v, true) + '</b>');
+    $('take').innerHTML = parts.length ? parts.join(', ') + '입니다.' : '시장 지표';
+    $('sumNote').textContent = '시장 지표 · ' + (MK.raw && MK.raw.at ? MK.raw.at.replace(/^(\d{4})-(\d{2})-(\d{2})/, '$1.$2.$3') + ' 조회' : '');
+  }
+
+  function mkRender() {
+    if (!MK.raw) return;
+    mkTake();
+    var noKey = MK.raw.hasKey === false;
+    var h = '';
+    if (noKey) h += '<div class="mk-alert"><b>국내 지표를 보려면 한국은행 ECOS 인증키가 필요합니다.</b> ECOS(ecos.bok.or.kr) 인증키를 Apps Script \'물류 지도 API\' → 프로젝트 설정 → 스크립트 속성에 이름 <code>ecos_key</code>로 넣으면 다음 조회부터 나옵니다.</div>';
+    h += '<div class="mk-bar"><div class="mk-bar-l"><h2>시장 지표</h2><span>카드를 누르면 아래 차트에서 그 지표를 강조합니다</span></div><div class="seg" id="mkPer" role="group" aria-label="기간">' +
+      MK_PERIODS.map(function (p) { return '<button type="button" data-p="' + p[0] + '"' + (p[0] === MK.period ? ' class="on"' : '') + '>' + p[1] + '</button>'; }).join('') + '</div></div>';
+    h += '<div class="mk-grid">' + MK_CARDS.map(mkCard).join('') + '</div>';
+    h += '<section class="card mk-chart"><div class="mkch-head"><div class="seg" id="mkGrp" role="tablist">' +
+      MK_GROUPS.map(function (g) { return '<button type="button" data-g="' + g.id + '"' + (g.id === MK.group ? ' class="on"' : '') + '>' + g.name + '</button>'; }).join('') +
+      '</div><div class="mkch-tools"><span class="mkch-unit" id="mkUnit"></span><button type="button" class="chip" id="mkTbl">' + (MK.table ? '차트로 보기' : '표로 보기') + '</button></div></div>' +
+      '<div class="mk-legend" id="mkLeg"></div><div class="mk-plot" id="mkPlot"></div></section>';
+    h += '<p class="mk-src">기준금리·CD 91일·국고채·회사채 3년 AA-·원/달러(매매기준율): 한국은행 경제통계시스템(ECOS) · SOFR: 뉴욕 연방준비은행 · 미 국채 10년: FRED(세인트루이스 연준). 카드의 큰 숫자 옆 표시는 직전 관측일 대비 변화이며, 금리는 bp(0.01%p) 단위입니다. 공휴일·주말은 값이 없어 직전 값으로 봅니다. 내부 참고용입니다.</p>';
+    $('mkt').innerHTML = h;
+    $('mkt').querySelectorAll('#mkPer button').forEach(function (b) { b.addEventListener('click', function () { MK.period = b.getAttribute('data-p'); store('lmap_mkp', MK.period); mkRender(); }); });
+    $('mkt').querySelectorAll('#mkGrp button').forEach(function (b) { b.addEventListener('click', function () { MK.group = b.getAttribute('data-g'); MK.focus = null; mkRender(); }); });
+    $('mkTbl').addEventListener('click', function () { MK.table = !MK.table; mkRender(); });
+    $('mkt').querySelectorAll('button.mkc').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-id');
+        if (MK.focus === id) { MK.focus = null; mkRender(); return; }
+        MK.focus = id;
+        var g = MK_GROUPS.filter(function (x) { return x.id === MK.group && x.ids.indexOf(id) >= 0; })[0] || MK_GROUPS.filter(function (x) { return x.ids.indexOf(id) >= 0; })[0];
+        MK.group = g.id; MK.hide[id] = false;
+        mkRender();
+        var c = document.querySelector('.mk-chart'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      });
+    });
+    mkChart();
+  }
+
+  function mkNice(lo, hi, n) {
+    var span = hi - lo, raw = span / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / mag;
+    var step = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * mag;
+    var a = Math.floor(lo / step) * step, b = Math.ceil(hi / step) * step, out = [];
+    for (var v = a; v <= b + step * 1e-6; v += step) out.push(Math.round(v / step) * step);
+    return { ticks: out, lo: a, hi: b, step: step };
+  }
+  function mkTick(unit, v, step) {
+    if (unit === '원') return Math.round(v).toLocaleString('ko-KR');
+    if (unit === 'bp') return String(Math.round(v));
+    var dec = 0; while (dec < 3 && Math.abs(step * Math.pow(10, dec) - Math.round(step * Math.pow(10, dec))) > 1e-6) dec++;
+    return v.toFixed(Math.max(dec, 2));
+  }
+
+  function mkChart() {
+    var G = MK_GROUPS.filter(function (g) { return g.id === MK.group; })[0];
+    var plot = $('mkPlot'), leg = $('mkLeg');
+    if (!G || !plot) return;
+    var unit = MK_DEF[G.ids[0]].unit;
+    $('mkUnit').textContent = unit === '%' ? '단위: 연 %' : unit === 'bp' ? '단위: bp' : '단위: 원';
+    var lines = G.ids.map(function (id, i) { return { id: id, c: G.colors[i], all: MK.ser[id], pts: mkWin(MK.ser[id]) }; });
+    var avail = lines.filter(function (l) { return l.pts.length; });
+    // 범례: 색 점 + 이름 + 최근 값(누르면 숨기기/보이기)
+    leg.innerHTML = lines.map(function (l) {
+      var lastV = l.all && l.all.length ? mkVal(l.id, l.all[l.all.length - 1].v, true) : mkErr(l.id);
+      var off = !l.pts.length || MK.hide[l.id];
+      return '<button type="button" class="mkl' + (off ? ' off' : '') + (MK.focus === l.id ? ' foc' : '') + '" data-id="' + l.id + '"' + (l.pts.length ? '' : ' disabled') + '>' +
+        '<span class="sw" style="background:' + l.c + '"></span>' + esc(MK_DEF[l.id].name) + ' <b>' + esc(lastV) + '</b></button>';
+    }).join('');
+    leg.querySelectorAll('.mkl').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-id'), shown = avail.filter(function (l) { return !MK.hide[l.id]; });
+        if (!MK.hide[id] && shown.length <= 1) return;   // 하나는 남김
+        MK.hide[id] = !MK.hide[id]; if (MK.hide[id] && MK.focus === id) MK.focus = null;
+        mkChart();
+      });
+    });
+    var vis = avail.filter(function (l) { return !MK.hide[l.id]; });
+    if (!vis.length) { plot.innerHTML = '<p class="empty">' + esc(lines.length ? mkErr(lines[0].id) : '표시할 지표가 없습니다') + '</p>'; return; }
+    if (MK.table) { plot.innerHTML = mkTable(vis); return; }
+
+    var W = Math.max(300, plot.clientWidth || 800), H = W < 560 ? 250 : 330;
+    var m = { l: unit === '원' ? 58 : 46, r: 16, t: 14, b: 28 };
+    var t0 = Infinity, t1 = -Infinity, lo = Infinity, hi = -Infinity;
+    vis.forEach(function (l) { l.pts.forEach(function (p) { if (p.t < t0) t0 = p.t; if (p.t > t1) t1 = p.t; if (p.v < lo) lo = p.v; if (p.v > hi) hi = p.v; }); });
+    var pad = (hi - lo) * 0.08 || (unit === '원' ? 10 : unit === 'bp' ? 5 : 0.1);
+    var ny = mkNice(lo - pad, hi + pad, H < 300 ? 4 : 5);
+    var X = function (t) { return m.l + (t - t0) / Math.max(1, t1 - t0) * (W - m.l - m.r); };
+    var Y = function (v) { return m.t + (ny.hi - v) / (ny.hi - ny.lo) * (H - m.t - m.b); };
+    var s = '<svg class="mk-svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">';
+    // 가로 눈금
+    ny.ticks.forEach(function (v) {
+      var y = Y(v).toFixed(1);
+      s += '<line class="g' + (unit === 'bp' && Math.abs(v) < 1e-9 ? ' zero' : '') + '" x1="' + m.l + '" x2="' + (W - m.r) + '" y1="' + y + '" y2="' + y + '"/>';
+      s += '<text class="ty" x="' + (m.l - 8) + '" y="' + y + '" dy="0.32em">' + mkTick(unit, v, ny.step) + '</text>';
+    });
+    // 세로 눈금: 달 첫날, 최대 7개
+    var d0 = new Date(t0), months = [];
+    for (var y0 = d0.getUTCFullYear(), mo = d0.getUTCMonth() + 1; ; mo++) {
+      var t = Date.UTC(y0, mo, 1); if (t > t1) break; months.push(t);
+    }
+    var stepM = Math.max(1, Math.ceil(months.length / (W < 560 ? 4 : 7)));
+    months.forEach(function (t, i) {
+      if (i % stepM) return;
+      var x = X(t).toFixed(1), d = new Date(t);
+      s += '<line class="gx" x1="' + x + '" x2="' + x + '" y1="' + m.t + '" y2="' + (H - m.b) + '"/>';
+      s += '<text class="tx" x="' + x + '" y="' + (H - m.b + 18) + '">' + String(d.getUTCFullYear()).slice(2) + '.' + String(d.getUTCMonth() + 1).padStart(2, '0') + '</text>';
+    });
+    // 선(기준금리는 계단형). 하나뿐이면 옅은 면
+    vis.forEach(function (l) {
+      var step = MK_DEF[l.id].step, d = '';
+      l.pts.forEach(function (p, i) {
+        var x = X(p.t).toFixed(1), y = Y(p.v).toFixed(1);
+        if (!i) d += 'M' + x + ' ' + y;
+        else if (step) d += 'H' + x + 'V' + y;
+        else d += 'L' + x + ' ' + y;
+      });
+      var cls = MK.focus ? (MK.focus === l.id ? ' foc' : ' dim') : '';
+      if (vis.length === 1) s += '<path class="area" style="fill:' + l.c + '" d="' + d + 'L' + X(l.pts[l.pts.length - 1].t).toFixed(1) + ' ' + (H - m.b) + 'L' + X(l.pts[0].t).toFixed(1) + ' ' + (H - m.b) + 'Z"/>';
+      s += '<path class="ln' + cls + '" style="stroke:' + l.c + '" d="' + d + '"/>';
+      var last = l.pts[l.pts.length - 1];
+      s += '<circle class="end' + cls + '" style="fill:' + l.c + '" cx="' + X(last.t).toFixed(1) + '" cy="' + Y(last.v).toFixed(1) + '" r="4"/>';
+    });
+    s += '<line class="xh" id="mkXh" y1="' + m.t + '" y2="' + (H - m.b) + '" x1="-9" x2="-9"/><g id="mkHd"></g>';
+    s += '<rect class="hit" x="' + m.l + '" y="0" width="' + (W - m.l - m.r) + '" height="' + H + '"/></svg><div class="mk-tip" id="mkTip" hidden></div>';
+    plot.innerHTML = s;
+    // 마우스 오버: 세로선 + 각 선의 값 + 툴팁
+    var hit = plot.querySelector('.hit'), xh = $('mkXh'), hd = $('mkHd'), tip = $('mkTip');
+    var allT = [], tl = vis.filter(function (l) { return !MK_DEF[l.id].step; });   // 기준금리(달력일)만 있으면 그대로, 아니면 영업일 기준
+    (tl.length ? tl : vis).forEach(function (l) { l.pts.forEach(function (p) { allT.push(p.t); }); });
+    allT = allT.filter(function (t, i, a) { return a.indexOf(t) === i; }).sort(function (a, b) { return a - b; });
+    var move = function (clientX) {
+      var r = plot.querySelector('svg').getBoundingClientRect(), px = clientX - r.left;
+      var tt = t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0), best = allT[0];
+      for (var i = 0; i < allT.length; i++) { if (Math.abs(allT[i] - tt) < Math.abs(best - tt)) best = allT[i]; }
+      var x = X(best);
+      xh.setAttribute('x1', x); xh.setAttribute('x2', x);
+      var rows = [], dots = '';
+      vis.forEach(function (l) {
+        var p = mkAt(l.pts, best); if (!p) return;
+        dots += '<circle class="hd" style="fill:' + l.c + '" cx="' + x.toFixed(1) + '" cy="' + Y(p.v).toFixed(1) + '" r="4"/>';
+        rows.push({ l: l, v: p.v });
+      });
+      hd.innerHTML = dots;
+      rows.sort(function (a, b) { return b.v - a.v; });
+      tip.innerHTML = '<div class="tt-d">' + mkYmd(best, true) + '</div>' + rows.map(function (q) {
+        return '<div class="tt-r"><span class="sw" style="background:' + q.l.c + '"></span>' + esc(MK_DEF[q.l.id].name) + '<b>' + mkVal(q.l.id, q.v, true) + '</b></div>';
+      }).join('');
+      tip.hidden = false;
+      var tw = tip.offsetWidth, left = x + 14;
+      if (left + tw > W - 4) left = x - tw - 14;
+      tip.style.left = Math.max(4, left) + 'px'; tip.style.top = (m.t + 6) + 'px';
+    };
+    var leave = function () { tip.hidden = true; hd.innerHTML = ''; xh.setAttribute('x1', -9); xh.setAttribute('x2', -9); };
+    hit.addEventListener('mousemove', function (e) { move(e.clientX); });
+    hit.addEventListener('mouseleave', leave);
+    hit.addEventListener('touchstart', function (e) { if (e.touches[0]) move(e.touches[0].clientX); }, { passive: true });
+    hit.addEventListener('touchmove', function (e) { if (e.touches[0]) move(e.touches[0].clientX); }, { passive: true });
+  }
+  // 표 보기: 최근 · 1개월 전 · 3개월 전 · 1년 전 · 기간 최고/최저
+  function mkTable(vis) {
+    var h = '<div class="tablewrap"><table class="mk-tbl"><thead><tr><th>지표</th><th>최근</th><th>1개월 전</th><th>3개월 전</th><th>1년 전</th><th>기간 최고</th><th>기간 최저</th></tr></thead><tbody>';
+    vis.forEach(function (l) {
+      var a = l.all, last = a[a.length - 1], hiP = l.pts[0], loP = l.pts[0];
+      l.pts.forEach(function (p) { if (p.v > hiP.v) hiP = p; if (p.v < loP.v) loP = p; });
+      var cell = function (p) { return p ? mkVal(l.id, p.v, true) + '<small>' + mkYmd(p.t, true) + '</small>' : '-'; };
+      h += '<tr><td><span class="tn"><span class="sw" style="background:' + l.c + '"></span>' + esc(MK_DEF[l.id].name) + '</span></td><td class="num-cell"><b>' + cell(last) + '</b></td><td class="num-cell">' + cell(mkAt(a, last.t - 30 * 864e5)) +
+        '</td><td class="num-cell">' + cell(mkAt(a, last.t - 91 * 864e5)) + '</td><td class="num-cell">' + cell(mkAt(a, last.t - 365 * 864e5)) + '</td><td class="num-cell">' + cell(hiP) + '</td><td class="num-cell">' + cell(loP) + '</td></tr>';
+    });
+    return h + '</tbody></table></div>';
+  }
+  var mkRsz = null;
+  window.addEventListener('resize', function () { if (S.view !== 'mkt' || !MK.raw) return; clearTimeout(mkRsz); mkRsz = setTimeout(mkChart, 150); });
 
   document.addEventListener('DOMContentLoaded', boot);
 })();

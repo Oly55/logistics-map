@@ -25,15 +25,18 @@
       <button class="tab" data-tab="deals" role="tab">거래사례</button>
       <button class="tab" data-tab="pipe" role="tab">공급 파이프라인</button>
       <button class="tab" data-tab="wh" role="tab">물류창고업 등록</button>
+      <button class="tab" data-tab="mkt" role="tab">금융지표</button>
     </div>
     <button id="logout" class="textbtn" title="저장된 비밀번호 지우기">잠금</button>
   </div>
 </header>
 
-<section class="kpis" id="kpis"></section>
+<section class="kpis map-only" id="kpis"></section>
 
-<div class="sec-label"><h2 id="mapLabel">위치</h2><span id="mapNote"></span></div>
-<section class="card map-card">
+<section class="mkt" id="mkt" hidden></section>
+
+<div class="sec-label map-only"><h2 id="mapLabel">위치</h2><span id="mapNote"></span></div>
+<section class="card map-card map-only">
   <div class="card-head filters" id="filters"></div>
   <div class="map-body">
     <div class="mapwrap">
@@ -45,15 +48,15 @@
   </div>
 </section>
 
-<div id="whCharts" hidden></div>
+<div id="whCharts" class="map-only" hidden></div>
 
-<div class="sec-label"><h2>세부 내용</h2><span>지도에서 원을 클릭하거나 아래 목록에서 행을 고르세요</span></div>
-<section class="card detail" id="detail">
+<div class="sec-label map-only"><h2>세부 내용</h2><span>지도에서 원을 클릭하거나 아래 목록에서 행을 고르세요</span></div>
+<section class="card detail map-only" id="detail">
   <p class="empty">지도에서 원을 클릭하면 세부 내용이 여기에 표시됩니다.</p>
 </section>
 
-<div class="sec-label"><h2 id="listTitle">목록</h2><span id="listInfo"></span></div>
-<section class="table-box">
+<div class="sec-label map-only"><h2 id="listTitle">목록</h2><span id="listInfo"></span></div>
+<section class="table-box map-only">
   <div class="tablewrap"><table id="table"></table></div>
   <button id="more" class="more" hidden>더 보기</button>
 </section>
