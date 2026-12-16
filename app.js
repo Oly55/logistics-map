@@ -2142,8 +2142,9 @@
     { id: 'spr', name: '금리차', ids: ['credit', 'term'], colors: ['#2a78d6', '#eb6834'] },
     { id: 'fx', name: '환율', ids: ['usdkrw'], colors: ['#2a78d6'] }
   ];
-  var MK_PERIODS = [['3m', '3개월', 91], ['6m', '6개월', 183], ['1y', '1년', 365], ['3y', '3년', 1096]];
-  var MK = { raw: null, ser: {}, period: loadStore('lmap_mkp') || '6m', group: 'kr', hide: {}, focus: null, table: false, loading: false };
+  // 차트 기간(그래프 위 버튼). 카드 스파크라인은 최근 1년 고정
+  var MK_PERIODS = [['10y', '10년', 3653], ['5y', '5년', 1827], ['3y', '3년', 1096], ['1y', '1년', 365], ['6m', '6개월', 183]];
+  var MK = { raw: null, ser: {}, period: loadStore('lmap_mkp2') || '1y', group: 'kr', hide: {}, focus: null, table: false, loading: false };
 
   function mkDate(s) { s = String(s); return Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8)); }
   function mkYmd(t, withYear) { var d = new Date(t); return (withYear ? String(d.getUTCFullYear()).slice(2) + '.' : '') + (d.getUTCMonth() + 1) + '.' + d.getUTCDate(); }
@@ -2194,7 +2195,7 @@
     return '자료를 받지 못했습니다' + (x && x.err && x.err !== 'empty' ? ' (' + x.err + ')' : '');
   }
   function mkDays() { for (var i = 0; i < MK_PERIODS.length; i++) if (MK_PERIODS[i][0] === MK.period) return MK_PERIODS[i][2]; return 183; }
-  function mkWin(arr) { if (!arr || !arr.length) return []; var from = arr[arr.length - 1].t - mkDays() * 864e5; return arr.filter(function (p) { return p.t >= from; }); }
+  function mkWin(arr, days) { if (!arr || !arr.length) return []; var from = arr[arr.length - 1].t - (days || mkDays()) * 864e5; return arr.filter(function (p) { return p.t >= from; }); }
 
   function mkLoad(force) {
     if (MK.loading || (MK.raw && !force)) { mkRender(); return; }
@@ -2256,7 +2257,7 @@
       '<div class="mkc-top">' + name + '<span class="mkc-chg ' + c0.cls + '" title="직전 관측일 대비">' + arrow + c0.t.replace(/^[+−]/, '') + '</span></div>' +
       '<div class="mkc-val">' + mkVal(id, last.v) + '</div>' +
       '<div class="mkc-sub">1개월 <b class="' + c1.cls + '">' + c1.t + '</b><span class="dot-sep">·</span>1년 <b class="' + c2.cls + '">' + c2.t + '</b></div>' +
-      mkSpark(mkWin(arr)) +
+      mkSpark(mkWin(arr, 365)) +
       '<div class="mkc-foot">' + esc(def.src) + '<span>' + mkYmd(last.t, true) + ' 기준</span></div></button>';
   }
 
@@ -2279,16 +2280,17 @@
     var noKey = MK.raw.hasKey === false;
     var h = '';
     if (noKey) h += '<div class="mk-alert"><b>국내 지표를 보려면 한국은행 ECOS 인증키가 필요합니다.</b> ECOS(ecos.bok.or.kr) 인증키를 Apps Script \'물류 지도 API\' → 프로젝트 설정 → 스크립트 속성에 이름 <code>ecos_key</code>로 넣으면 다음 조회부터 나옵니다.</div>';
-    h += '<div class="mk-bar"><div class="mk-bar-l"><h2>시장 지표</h2><span>카드를 누르면 아래 차트에서 그 지표를 강조합니다</span></div><div class="seg" id="mkPer" role="group" aria-label="기간">' +
-      MK_PERIODS.map(function (p) { return '<button type="button" data-p="' + p[0] + '"' + (p[0] === MK.period ? ' class="on"' : '') + '>' + p[1] + '</button>'; }).join('') + '</div></div>';
+    h += '<div class="mk-bar"><div class="mk-bar-l"><h2>시장 지표</h2><span>추이선은 최근 1년 · 카드를 누르면 아래 차트에서 그 지표를 강조합니다</span></div></div>';
     h += '<div class="mk-grid">' + MK_CARDS.map(mkCard).join('') + '</div>';
     h += '<section class="card mk-chart"><div class="mkch-head"><div class="seg" id="mkGrp" role="tablist">' +
       MK_GROUPS.map(function (g) { return '<button type="button" data-g="' + g.id + '"' + (g.id === MK.group ? ' class="on"' : '') + '>' + g.name + '</button>'; }).join('') +
-      '</div><div class="mkch-tools"><span class="mkch-unit" id="mkUnit"></span><button type="button" class="chip" id="mkTbl">' + (MK.table ? '차트로 보기' : '표로 보기') + '</button></div></div>' +
+      '</div><div class="mkch-tools"><div class="seg" id="mkPer" role="group" aria-label="기간">' +
+      MK_PERIODS.map(function (p) { return '<button type="button" data-p="' + p[0] + '"' + (p[0] === MK.period ? ' class="on"' : '') + '>' + p[1] + '</button>'; }).join('') +
+      '</div><span class="mkch-unit" id="mkUnit"></span><button type="button" class="chip" id="mkTbl">' + (MK.table ? '차트로 보기' : '표로 보기') + '</button></div></div>' +
       '<div class="mk-legend" id="mkLeg"></div><div class="mk-plot" id="mkPlot"></div></section>';
     h += '<p class="mk-src">기준금리·CD 91일·국고채·회사채 3년 AA-·원/달러(매매기준율): 한국은행 경제통계시스템(ECOS) · SOFR: 뉴욕 연방준비은행 · 미 국채 10년: FRED(세인트루이스 연준). 카드의 큰 숫자 옆 표시는 직전 관측일 대비 변화이며, 금리는 bp(0.01%p) 단위입니다. 공휴일·주말은 값이 없어 직전 값으로 봅니다. 내부 참고용입니다.</p>';
     $('mkt').innerHTML = h;
-    $('mkt').querySelectorAll('#mkPer button').forEach(function (b) { b.addEventListener('click', function () { MK.period = b.getAttribute('data-p'); store('lmap_mkp', MK.period); mkRender(); }); });
+    $('mkt').querySelectorAll('#mkPer button').forEach(function (b) { b.addEventListener('click', function () { MK.period = b.getAttribute('data-p'); store('lmap_mkp2', MK.period); mkRender(); }); });
     $('mkt').querySelectorAll('#mkGrp button').forEach(function (b) { b.addEventListener('click', function () { MK.group = b.getAttribute('data-g'); MK.focus = null; mkRender(); }); });
     $('mkTbl').addEventListener('click', function () { MK.table = !MK.table; mkRender(); });
     $('mkt').querySelectorAll('button.mkc').forEach(function (b) {
@@ -2362,17 +2364,21 @@
       s += '<text class="ty" x="' + (m.l - 8) + '" y="' + y + '" dy="0.32em">' + mkTick(unit, v, ny.step) + '</text>';
     });
     // 세로 눈금: 달 첫날, 최대 7개
-    var d0 = new Date(t0), months = [];
+    // 세로 눈금: 2년 반 넘으면 해마다(1월 1일, 'YYYY'), 아니면 달 첫날('YY.MM') — 최대 7개(휴대폰 4개)
+    var d0 = new Date(t0), marks = [], yearly = t1 - t0 > 913 * 864e5;
     for (var y0 = d0.getUTCFullYear(), mo = d0.getUTCMonth() + 1; ; mo++) {
-      var t = Date.UTC(y0, mo, 1); if (t > t1) break; months.push(t);
+      var t = Date.UTC(y0, mo, 1); if (t > t1) break;
+      if (!yearly || new Date(t).getUTCMonth() === 0) marks.push(t);
     }
-    var stepM = Math.max(1, Math.ceil(months.length / (W < 560 ? 4 : 7)));
-    months.forEach(function (t, i) {
+    var stepM = Math.max(1, Math.ceil(marks.length / (W < 560 ? 4 : 7)));
+    marks.forEach(function (t, i) {
       if (i % stepM) return;
       var x = X(t).toFixed(1), d = new Date(t);
       s += '<line class="gx" x1="' + x + '" x2="' + x + '" y1="' + m.t + '" y2="' + (H - m.b) + '"/>';
-      s += '<text class="tx" x="' + x + '" y="' + (H - m.b + 18) + '">' + String(d.getUTCFullYear()).slice(2) + '.' + String(d.getUTCMonth() + 1).padStart(2, '0') + '</text>';
+      s += '<text class="tx" x="' + x + '" y="' + (H - m.b + 18) + '">' + (yearly ? d.getUTCFullYear() : String(d.getUTCFullYear()).slice(2) + '.' + String(d.getUTCMonth() + 1).padStart(2, '0')) + '</text>';
     });
+    // 고른 기간보다 자료가 짧으면(예: SOFR는 2018.4부터) 차트 아래 안내
+    var shortNote = vis.filter(function (l) { return l.all[0].t > l.all[l.all.length - 1].t - mkDays() * 864e5 + 30 * 864e5; }).map(function (l) { return MK_DEF[l.id].name + ' ' + mkYmd(l.all[0].t, true) + '부터'; });
     // 선(기준금리는 계단형). 하나뿐이면 옅은 면
     vis.forEach(function (l) {
       var step = MK_DEF[l.id].step, d = '';
@@ -2389,7 +2395,8 @@
       s += '<circle class="end' + cls + '" style="fill:' + l.c + '" cx="' + X(last.t).toFixed(1) + '" cy="' + Y(last.v).toFixed(1) + '" r="4"/>';
     });
     s += '<line class="xh" id="mkXh" y1="' + m.t + '" y2="' + (H - m.b) + '" x1="-9" x2="-9"/><g id="mkHd"></g>';
-    s += '<rect class="hit" x="' + m.l + '" y="0" width="' + (W - m.l - m.r) + '" height="' + H + '"/></svg><div class="mk-tip" id="mkTip" hidden></div>';
+    s += '<rect class="hit" x="' + m.l + '" y="0" width="' + (W - m.l - m.r) + '" height="' + H + '"/></svg><div class="mk-tip" id="mkTip" hidden></div>' +
+      (shortNote.length ? '<p class="mk-short">자료 시작: ' + esc(shortNote.join(' · ')) + '</p>' : '');
     plot.innerHTML = s;
     // 마우스 오버: 세로선 + 각 선의 값 + 툴팁
     var hit = plot.querySelector('.hit'), xh = $('mkXh'), hd = $('mkHd'), tip = $('mkTip');
