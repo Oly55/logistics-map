@@ -2119,7 +2119,7 @@
 
 
   /* ---------------- 금융지표 탭 (2026-12-16) ----------------
-     서버 set=mkt: 한국은행 ECOS(기준금리·CD·국고채 3/10년·회사채 AA-·원/달러), 뉴욕 연준 SOFR, FRED 미 국채 10년 — 최근 3년 일별.
+     서버 set=mkt: 한국은행 ECOS(기준금리·CD·국고채 3/10년·회사채 AA-·원/달러), FRED 미국 기준금리(목표범위)·미 국채 10년 — 최근 10년 일별. (12/16 SOFR → 미국 기준금리 교체)
      지도·목록은 숨기고 카드(값·변화·스파크라인) + 추이 차트(그룹·기간 선택, 마우스 오버 툴팁, 표 보기)를 보여 줌.
      S.tab(지도 탭)은 그대로 두고 S.view = 'mkt'로만 구분 → 지도 쪽 코드에 영향 없음 */
   var MK_DEF = {
@@ -2128,17 +2128,17 @@
     ktb3: { name: '국고채 3년', unit: '%', src: '한국은행' },
     ktb10: { name: '국고채 10년', unit: '%', src: '한국은행' },
     corp: { name: '회사채 3년 AA-', unit: '%', src: '한국은행' },
-    sofr: { name: 'SOFR', unit: '%', src: '뉴욕 연준' },
+    fed: { name: '미국 기준금리', lname: '미국 기준금리(상단)', unit: '%', src: 'FRED(미 연준)', step: true, raw: 'fedu' },
     ust10: { name: '미 국채 10년', unit: '%', src: 'FRED' },
     usdkrw: { name: '원/달러 환율', unit: '원', src: '한국은행' },
     credit: { name: '신용스프레드', sub: '회사채 AA- − 국고채 3년', unit: 'bp', src: '한국은행 값으로 계산', calc: ['corp', 'ktb3'] },
     term: { name: '장단기 금리차', sub: '국고채 10년 − 3년', unit: 'bp', src: '한국은행 값으로 계산', calc: ['ktb10', 'ktb3'] }
   };
-  var MK_CARDS = ['base', 'cd', 'ktb3', 'ktb10', 'corp', 'sofr', 'ust10', 'usdkrw', 'credit', 'term'];
+  var MK_CARDS = ['base', 'cd', 'ktb3', 'ktb10', 'corp', 'fed', 'ust10', 'usdkrw', 'credit', 'term'];
   // 그룹 안 색 순서 = 검증한 범주형 팔레트 순서(인접 색 색각 구분 통과). 같은 지표는 그룹이 달라도 같은 색
   var MK_GROUPS = [
     { id: 'kr', name: '국내 금리', ids: ['base', 'cd', 'ktb3', 'ktb10', 'corp'], colors: ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4'] },
-    { id: 'krus', name: '한·미 금리', ids: ['base', 'ktb10', 'sofr', 'ust10'], colors: ['#2a78d6', '#eda100', '#008300', '#6250d6'] },
+    { id: 'krus', name: '한·미 금리', ids: ['base', 'ktb10', 'fed', 'ust10'], colors: ['#2a78d6', '#eda100', '#008300', '#6250d6'] },
     { id: 'spr', name: '금리차', ids: ['credit', 'term'], colors: ['#2a78d6', '#eb6834'] },
     { id: 'fx', name: '환율', ids: ['usdkrw'], colors: ['#2a78d6'] }
   ];
@@ -2185,12 +2185,20 @@
         if (!MK.ser[id].length) MK.ser[id] = null;
         return;
       }
-      var x = S0[id];
+      var x = S0[def.raw || id];
       MK.ser[id] = x && x.d && x.d.length ? x.d.map(function (p) { return { t: mkDate(p[0]), v: +p[1] }; }) : null;
     });
   }
+  // 미국 기준금리 목표범위 '하단~상단%'(하단 자료가 없으면 상단만)
+  function mkFedRange() {
+    var u = MK.ser.fed, l = MK.raw && MK.raw.series && MK.raw.series.fedl && MK.raw.series.fedl.d;
+    if (!u) return '-';
+    var hi = u[u.length - 1].v, lo = l && l.length ? +l[l.length - 1][1] : null;
+    if (lo == null || Math.abs(hi - lo - 0.25) > 1e-6) lo = Math.max(0, hi - 0.25);   // 상·하단 갱신일이 하루 어긋날 때(범위 폭은 0.25%p)
+    return lo.toFixed(2) + '~' + hi.toFixed(2) + '%';
+  }
   function mkErr(id) {
-    var def = MK_DEF[id], x = MK.raw && MK.raw.series ? MK.raw.series[def.calc ? def.calc[0] : id] : null;
+    var def = MK_DEF[id], x = MK.raw && MK.raw.series ? MK.raw.series[def.calc ? def.calc[0] : (def.raw || id)] : null;
     if (x && x.err === 'nokey') return 'ECOS 인증키 설정 필요';
     return '자료를 받지 못했습니다' + (x && x.err && x.err !== 'empty' ? ' (' + x.err + ')' : '');
   }
@@ -2222,7 +2230,7 @@
       clearSearchPin();
       var el = $('srcNote');
       if (!el) { setSrc(''); el = $('srcNote'); }
-      if (el) el.innerHTML = '<b>출처</b> 한국은행 경제통계시스템(ECOS) · 뉴욕 연방준비은행 · FRED(세인트루이스 연준)<span class="dot-sep">·</span><b>조사방법</b> 공식 공개 API에서 최근 3년 일별 값을 받아 6시간마다 갱신합니다. 금리차는 같은 날짜 값의 차이(bp)입니다.';
+      if (el) el.innerHTML = '<b>출처</b> 한국은행 경제통계시스템(ECOS) · FRED(세인트루이스 연준)<span class="dot-sep">·</span><b>조사방법</b> 공식 공개 API에서 최근 10년 일별 값을 받아 6시간마다 갱신합니다. 금리차는 같은 날짜 값의 차이(bp)입니다.';
       mkLoad(false);
     } else if (S.map) {
       var c = S.mapC;   // 숨겨 둔 동안 크기가 바뀌었을 수 있어 다시 맞춤(중심 유지)
@@ -2246,7 +2254,8 @@
   }
   function mkCard(id) {
     var def = MK_DEF[id], arr = MK.ser[id];
-    var name = '<span class="mkc-name">' + esc(def.name) + (def.sub ? '<em>' + esc(def.sub) + '</em>' : '') + '</span>';
+    var sub = id === 'fed' && arr ? '목표범위 ' + mkFedRange() : def.sub;
+    var name = '<span class="mkc-name">' + esc(def.name) + (sub ? '<em>' + esc(sub) + '</em>' : '') + '</span>';
     if (!arr) return '<div class="mkc off" data-id="' + id + '"><div class="mkc-top">' + name + '</div><div class="mkc-none">' + esc(mkErr(id)) + '</div></div>';
     var last = arr[arr.length - 1], prev = arr.length > 1 ? arr[arr.length - 2] : null;
     var m1 = mkAt(arr, last.t - 30 * 864e5), y1 = mkAt(arr, last.t - 365 * 864e5);
@@ -2269,7 +2278,7 @@
     if (s.ktb3) { var k = s.ktb3[s.ktb3.length - 1], k1 = mkAt(s.ktb3, k.t - 30 * 864e5); parts.push('국고채 3년 <b>' + mkVal('ktb3', k.v, true) + '</b>' + (k1 ? '(1개월 ' + mkChg('ktb3', k.v - k1.v).t + ')' : '')); }
     if (s.credit) parts.push('신용스프레드 <b>' + mkVal('credit', s.credit[s.credit.length - 1].v, true) + '</b>');
     if (s.usdkrw) parts.push('원/달러 <b>' + mkVal('usdkrw', s.usdkrw[s.usdkrw.length - 1].v, true) + '</b>');
-    if (s.sofr) parts.push('SOFR <b>' + mkVal('sofr', s.sofr[s.sofr.length - 1].v, true) + '</b>');
+    if (s.fed) parts.push('미국 기준금리 <b>' + mkFedRange() + '</b>');
     $('take').innerHTML = parts.length ? parts.join(', ') + '입니다.' : '시장 지표';
     $('sumNote').textContent = '시장 지표 · ' + (MK.raw && MK.raw.at ? MK.raw.at.replace(/^(\d{4})-(\d{2})-(\d{2})/, '$1.$2.$3') + ' 조회' : '');
   }
@@ -2288,7 +2297,7 @@
       MK_PERIODS.map(function (p) { return '<button type="button" data-p="' + p[0] + '"' + (p[0] === MK.period ? ' class="on"' : '') + '>' + p[1] + '</button>'; }).join('') +
       '</div><span class="mkch-unit" id="mkUnit"></span><button type="button" class="chip" id="mkTbl">' + (MK.table ? '차트로 보기' : '표로 보기') + '</button></div></div>' +
       '<div class="mk-legend" id="mkLeg"></div><div class="mk-plot" id="mkPlot"></div></section>';
-    h += '<p class="mk-src">기준금리·CD 91일·국고채·회사채 3년 AA-·원/달러(매매기준율): 한국은행 경제통계시스템(ECOS) · SOFR: 뉴욕 연방준비은행 · 미 국채 10년: FRED(세인트루이스 연준). 카드의 큰 숫자 옆 표시는 직전 관측일 대비 변화이며, 금리는 bp(0.01%p) 단위입니다. 공휴일·주말은 값이 없어 직전 값으로 봅니다. 내부 참고용입니다.</p>';
+    h += '<p class="mk-src">기준금리·CD 91일·국고채·회사채 3년 AA-·원/달러(매매기준율): 한국은행 경제통계시스템(ECOS) · 미국 기준금리(연방기금 목표범위, 차트는 상단)·미 국채 10년: FRED(세인트루이스 연준). 카드의 큰 숫자 옆 표시는 직전 관측일 대비 변화이며, 금리는 bp(0.01%p) 단위입니다. 공휴일·주말은 값이 없어 직전 값으로 봅니다. 내부 참고용입니다.</p>';
     $('mkt').innerHTML = h;
     $('mkt').querySelectorAll('#mkPer button').forEach(function (b) { b.addEventListener('click', function () { MK.period = b.getAttribute('data-p'); store('lmap_mkp2', MK.period); mkRender(); }); });
     $('mkt').querySelectorAll('#mkGrp button').forEach(function (b) { b.addEventListener('click', function () { MK.group = b.getAttribute('data-g'); MK.focus = null; mkRender(); }); });
@@ -2334,7 +2343,7 @@
       var lastV = l.all && l.all.length ? mkVal(l.id, l.all[l.all.length - 1].v, true) : mkErr(l.id);
       var off = !l.pts.length || MK.hide[l.id];
       return '<button type="button" class="mkl' + (off ? ' off' : '') + (MK.focus === l.id ? ' foc' : '') + '" data-id="' + l.id + '"' + (l.pts.length ? '' : ' disabled') + '>' +
-        '<span class="sw" style="background:' + l.c + '"></span>' + esc(MK_DEF[l.id].name) + ' <b>' + esc(lastV) + '</b></button>';
+        '<span class="sw" style="background:' + l.c + '"></span>' + esc(MK_DEF[l.id].lname || MK_DEF[l.id].name) + ' <b>' + esc(lastV) + '</b></button>';
     }).join('');
     leg.querySelectorAll('.mkl').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -2353,7 +2362,7 @@
     var t0 = Infinity, t1 = -Infinity, lo = Infinity, hi = -Infinity;
     vis.forEach(function (l) { l.pts.forEach(function (p) { if (p.t < t0) t0 = p.t; if (p.t > t1) t1 = p.t; if (p.v < lo) lo = p.v; if (p.v > hi) hi = p.v; }); });
     var pad = (hi - lo) * 0.08 || (unit === '원' ? 10 : unit === 'bp' ? 5 : 0.1);
-    var ny = mkNice(lo - pad, hi + pad, H < 300 ? 4 : 5);
+    var ny = mkNice(lo >= 0 ? Math.max(0, lo - pad) : lo - pad, hi + pad, H < 300 ? 4 : 5);   // 0 아래로 내려가지 않게
     var X = function (t) { return m.l + (t - t0) / Math.max(1, t1 - t0) * (W - m.l - m.r); };
     var Y = function (v) { return m.t + (ny.hi - v) / (ny.hi - ny.lo) * (H - m.t - m.b); };
     var s = '<svg class="mk-svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '">';
@@ -2377,7 +2386,7 @@
       s += '<line class="gx" x1="' + x + '" x2="' + x + '" y1="' + m.t + '" y2="' + (H - m.b) + '"/>';
       s += '<text class="tx" x="' + x + '" y="' + (H - m.b + 18) + '">' + (yearly ? d.getUTCFullYear() : String(d.getUTCFullYear()).slice(2) + '.' + String(d.getUTCMonth() + 1).padStart(2, '0')) + '</text>';
     });
-    // 고른 기간보다 자료가 짧으면(예: SOFR는 2018.4부터) 차트 아래 안내
+    // 고른 기간보다 자료가 짧으면 차트 아래 안내
     var shortNote = vis.filter(function (l) { return l.all[0].t > l.all[l.all.length - 1].t - mkDays() * 864e5 + 30 * 864e5; }).map(function (l) { return MK_DEF[l.id].name + ' ' + mkYmd(l.all[0].t, true) + '부터'; });
     // 선(기준금리는 계단형). 하나뿐이면 옅은 면
     vis.forEach(function (l) {
@@ -2418,7 +2427,7 @@
       hd.innerHTML = dots;
       rows.sort(function (a, b) { return b.v - a.v; });
       tip.innerHTML = '<div class="tt-d">' + mkYmd(best, true) + '</div>' + rows.map(function (q) {
-        return '<div class="tt-r"><span class="sw" style="background:' + q.l.c + '"></span>' + esc(MK_DEF[q.l.id].name) + '<b>' + mkVal(q.l.id, q.v, true) + '</b></div>';
+        return '<div class="tt-r"><span class="sw" style="background:' + q.l.c + '"></span>' + esc(MK_DEF[q.l.id].lname || MK_DEF[q.l.id].name) + '<b>' + mkVal(q.l.id, q.v, true) + '</b></div>';
       }).join('');
       tip.hidden = false;
       var tw = tip.offsetWidth, left = x + 14;
@@ -2438,7 +2447,7 @@
       var a = l.all, last = a[a.length - 1], hiP = l.pts[0], loP = l.pts[0];
       l.pts.forEach(function (p) { if (p.v > hiP.v) hiP = p; if (p.v < loP.v) loP = p; });
       var cell = function (p) { return p ? mkVal(l.id, p.v, true) + '<small>' + mkYmd(p.t, true) + '</small>' : '-'; };
-      h += '<tr><td><span class="tn"><span class="sw" style="background:' + l.c + '"></span>' + esc(MK_DEF[l.id].name) + '</span></td><td class="num-cell"><b>' + cell(last) + '</b></td><td class="num-cell">' + cell(mkAt(a, last.t - 30 * 864e5)) +
+      h += '<tr><td><span class="tn"><span class="sw" style="background:' + l.c + '"></span>' + esc(MK_DEF[l.id].lname || MK_DEF[l.id].name) + '</span></td><td class="num-cell"><b>' + cell(last) + '</b></td><td class="num-cell">' + cell(mkAt(a, last.t - 30 * 864e5)) +
         '</td><td class="num-cell">' + cell(mkAt(a, last.t - 91 * 864e5)) + '</td><td class="num-cell">' + cell(mkAt(a, last.t - 365 * 864e5)) + '</td><td class="num-cell">' + cell(hiP) + '</td><td class="num-cell">' + cell(loP) + '</td></tr>';
     });
     return h + '</tbody></table></div>';
