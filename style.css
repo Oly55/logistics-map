@@ -369,3 +369,10 @@ body.fs-lock{overflow:hidden}
 .cmtrow .muted{flex:1;font-size:.76rem}
 .cmtrow button{padding:6px 14px;border:0;border-radius:6px;background:var(--accent);color:#fff;font-size:.8rem;font-weight:600;cursor:pointer}
 .cmtrow button:disabled{opacity:.5;cursor:default}
+
+/* 포트폴리오 거래 박스 */
+.pfbox{border-color:#c9b6f2;background:#faf7ff}
+.pfbox h4{color:#5b2bb5}
+.pfsum{margin:0 0 8px;font-size:.82rem}
+.pfbox tr.pfself td{background:#f0e9ff}
+.pfnote{margin:8px 0 0;font-size:.76rem;line-height:1.45}

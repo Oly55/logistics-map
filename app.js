@@ -1832,6 +1832,8 @@
     var dbDeal = kv([['최근 거래', G('최근 거래시점')], ['거래가격', has(G('거래가격(억원)')) ? G('거래가격(억원)') + '억원' : ''], ['평단가', has(G('평단가')) ? G('평단가') + '만원' : ''], ['Cap.', G('Cap.')]]);
     var dl = dealsOf(r);
     h += card('거래 정보', (dl.length ? dealMini(dl) : '') + dbDeal || '<p class="placeholder">거래사례에 이 센터의 거래가 없습니다.</p>');
+    var pfd = dl.filter(function (d) { return pfTag(d); })[0];
+    if (pfd) h += pfBox(pfd, r);
     var more = rest(C, r, U);
     if (more) h += card('기타 항목', more);
     h += '</div>';
@@ -1858,6 +1860,7 @@
     var U = used(D, ['거래사례 불포함', 'No', '프로젝트', '거래시기', '거래유형', '대지면적(평)', '연면적(평)', '건폐율', '용적률', '사용승인일자', '상/저온', '주소', '매매가(억원)', '평단가(만원)', 'Cap.rate', '매도자', '매수자', '투자자', '주요 임차인', '비고', '인접도로', '태양광']);
     var h = '<div class="dhead"><h2>' + esc(r.name) + '</h2><span class="pill" style="color:' + colorOf(r) + '">' + esc(r.grade) + '</span><span class="tag">' + esc(r.type) + '</span><span class="muted">시트 ' + r.r + '행</span></div>';
     h += dkpis([['거래시기', G('거래시기')], ['매매가', has(G('매매가(억원)')) ? G('매매가(억원)') + '억' : ''], ['평단가', has(G('평단가(만원)')) ? G('평단가(만원)') + '만' : ''], ['Cap.', G('Cap.rate')], ['연면적', r.area ? fmt(r.area) + '평' : ''], ['매수자', G('매수자')]]);
+    if (pfTag(r)) h += pfBox(r);
     h += '<div class="dgrid">';
     h += card('거래 개요', kv([['거래시기', G('거래시기')], ['거래유형', G('거래유형')], ['매매가', has(G('매매가(억원)')) ? G('매매가(억원)') + '억원' : ''], ['평단가', has(G('평단가(만원)')) ? G('평단가(만원)') + '만원' : ''], ['Cap.rate', G('Cap.rate')], ['거래사례 불포함', has(G('거래사례 불포함')) ? '예' : '']]));
     h += card('거래 당사자', kv([['매도자', G('매도자')], ['매수자', G('매수자')], ['투자자', G('투자자')]]));
@@ -1914,6 +1917,56 @@
     });
     var key = function (d) { return d.when === '진행중' ? '9999' : (d.year || '0000') + String(d.when || ''); };
     return out.sort(function (a, b) { return key(b).localeCompare(key(a)); });
+  }
+  /* ---------------- 포트폴리오 거래 ----------------
+     거래사례 '비고' 앞에 [포트폴리오: 이름] 표시가 있는 행끼리 한 거래로 묶음(같은 이름 + 같은 거래시기).
+     센터 상세·거래 상세에 묶인 자산 목록·합계·거래 개요를 보여 주고, 자산 이름을 누르면 그 센터(없으면 그 거래)로 이동 */
+  var PF_RE = /\[\s*포트폴리오\s*[:：]\s*([^\]]+)\]/;
+  function pfTag(d) {
+    if (!d || d._pf === undefined) { var m = PF_RE.exec(String(g(S.data.deals, d, '비고') || '')); d._pf = m ? m[1].trim() : ''; }
+    return d._pf;
+  }
+  function pfRows(d) {
+    var tag = pfTag(d);
+    return S.data.deals.rows.filter(function (x) { return pfTag(x) === tag && String(x.when || '') === String(d.when || ''); });
+  }
+  function centerOfDeal(d) {
+    var C = S.data.centers;
+    if (!C || !C.rows) return null;
+    if (d._pfc !== undefined) return d._pfc;
+    if (!d._lk) d._lk = lotKeys(g(S.data.deals, d, '주소'));
+    var best = null, bd = 9;
+    C.rows.forEach(function (c) {
+      if (c.demolished) return;
+      var ck = centerLotKeys(c);
+      if (!d._lk.some(function (k) { return ck[k]; })) return;
+      var tot = c.area;
+      (c.kids || []).forEach(function (v) { tot += num(g(C, { v: v }, '연면적(평)')) || 0; });
+      var diff = d.area ? Math.abs(Math.log(d.area / Math.max(tot, 1))) : 0;
+      if (diff < bd) { bd = diff; best = c; }
+    });
+    return (d._pfc = best && bd <= Math.log(3) ? best : null);
+  }
+  function pfBox(d, here) {
+    var D = S.data.deals, rows = pfRows(d), tot = 0, price = 0;
+    rows.forEach(function (x) { tot += x.area || 0; price += num(g(D, x, '매매가(억원)')) || 0; });
+    var note = clean(String(g(D, d, '비고') || '').replace(PF_RE, ''));
+    var m = /총\s*([\d,]+)\s*억/.exec(note);
+    var total = price > 0 ? fmt(price) + '억' : (m ? m[1] + '억' : '');
+    var h = '<div class="box mt pfbox"><h4>포트폴리오 거래 · ' + esc(pfTag(d)) + '</h4>';
+    h += '<p class="pfsum">' + [esc(d.when || ''), esc(clean(g(D, d, '매도자')) || '') + ' → ' + esc(clean(g(D, d, '매수자')) || ''), rows.length + '개 자산', tot ? '연면적 합 ' + fmt(Math.round(tot)) + '평' : '', total ? '총 ' + esc(total) : ''].filter(Boolean).join(' · ') + '</p>';
+    h += '<table class="subtable"><thead><tr><th>자산</th><th>연면적(평)</th><th>위치</th><th></th></tr></thead><tbody>';
+    rows.forEach(function (x) {
+      var c = centerOfDeal(x), self = here ? c === here : x === d;
+      var loc = String(g(D, x, '주소') || '').replace(/^(서울특별시|경기도|인천광역시|부산광역시|대구광역시|울산광역시|충청남도|경상남도|경상북도)\s*/, '');
+      h += '<tr' + (self ? ' class="pfself"' : '') + '><td>' + (c && !(here && self)
+          ? '<button class="linkbtn" data-jump="centers:' + c.id + '" title="물류센터 DB의 이 센터 보기">' + esc(x.name) + '</button>'
+          : '<b>' + esc(x.name) + '</b>') + (self ? ' <span class="muted">(지금 보는 곳)</span>' : '') + '</td><td>' + (x.area ? fmt(Math.round(x.area)) : '') + '</td><td class="muted">' + esc(loc) + '</td>' +
+        '<td>' + (x !== d || here ? '<button class="linkbtn" data-jump="deals:' + x.id + '" title="거래사례 보기">거래</button>' : '') + '</td></tr>';
+    });
+    h += '</tbody></table>';
+    if (note) h += '<p class="muted pfnote">' + esc(note) + '</p>';
+    return h + '</div>';
   }
   function dealMini(list) {
     var D = S.data.deals;
