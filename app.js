@@ -2119,7 +2119,7 @@
 
 
   /* ---------------- 금융지표 탭 (2026-12-16) ----------------
-     서버 set=mkt: 한국은행 ECOS(기준금리·CD·국고채 3/10년·회사채 AA-·원/달러), FRED 미국 기준금리(목표범위)·미 국채 10년 — 최근 10년 일별. (12/16 SOFR → 미국 기준금리 교체)
+     서버 set=mkt: 한국은행 ECOS(기준금리·CD·국고채 3/10년·회사채 AA-·원/달러), 뉴욕 연준 미국 기준금리(목표범위)·미 재무부 국채 10년 — 최근 10년 일별. (12/16 SOFR → 미국 기준금리, 12/19 FRED 403 → 뉴욕 연준·미 재무부)
      지도·목록은 숨기고 카드(값·변화·스파크라인) + 추이 차트(그룹·기간 선택, 마우스 오버 툴팁, 표 보기)를 보여 줌.
      S.tab(지도 탭)은 그대로 두고 S.view = 'mkt'로만 구분 → 지도 쪽 코드에 영향 없음 */
   var MK_DEF = {
@@ -2128,8 +2128,8 @@
     ktb3: { name: '국고채 3년', unit: '%', src: '한국은행' },
     ktb10: { name: '국고채 10년', unit: '%', src: '한국은행' },
     corp: { name: '회사채 3년 AA-', unit: '%', src: '한국은행' },
-    fed: { name: '미국 기준금리', lname: '미국 기준금리(상단)', unit: '%', src: 'FRED(미 연준)', step: true, raw: 'fedu' },
-    ust10: { name: '미 국채 10년', unit: '%', src: 'FRED' },
+    fed: { name: '미국 기준금리', lname: '미국 기준금리(상단)', unit: '%', src: '뉴욕 연준', step: true, raw: 'fedu' },
+    ust10: { name: '미 국채 10년', unit: '%', src: '미 재무부' },
     usdkrw: { name: '원/달러 환율', unit: '원', src: '한국은행' },
     credit: { name: '신용스프레드', sub: '회사채 AA- − 국고채 3년', unit: 'bp', src: '한국은행 값으로 계산', calc: ['corp', 'ktb3'] },
     term: { name: '장단기 금리차', sub: '국고채 10년 − 3년', unit: 'bp', src: '한국은행 값으로 계산', calc: ['ktb10', 'ktb3'] }
@@ -2230,7 +2230,7 @@
       clearSearchPin();
       var el = $('srcNote');
       if (!el) { setSrc(''); el = $('srcNote'); }
-      if (el) el.innerHTML = '<b>출처</b> 한국은행 경제통계시스템(ECOS) · FRED(세인트루이스 연준)<span class="dot-sep">·</span><b>조사방법</b> 공식 공개 API에서 최근 10년 일별 값을 받아 6시간마다 갱신합니다. 금리차는 같은 날짜 값의 차이(bp)입니다.';
+      if (el) el.innerHTML = '<b>출처</b> 한국은행 경제통계시스템(ECOS) · 뉴욕 연방준비은행 · 미 재무부<span class="dot-sep">·</span><b>조사방법</b> 공식 공개 API에서 최근 10년 일별 값을 받아 6시간마다 갱신합니다. 금리차는 같은 날짜 값의 차이(bp)입니다.';
       mkLoad(false);
     } else if (S.map) {
       var c = S.mapC;   // 숨겨 둔 동안 크기가 바뀌었을 수 있어 다시 맞춤(중심 유지)
@@ -2297,7 +2297,7 @@
       MK_PERIODS.map(function (p) { return '<button type="button" data-p="' + p[0] + '"' + (p[0] === MK.period ? ' class="on"' : '') + '>' + p[1] + '</button>'; }).join('') +
       '</div><span class="mkch-unit" id="mkUnit"></span><button type="button" class="chip" id="mkTbl">' + (MK.table ? '차트로 보기' : '표로 보기') + '</button></div></div>' +
       '<div class="mk-legend" id="mkLeg"></div><div class="mk-plot" id="mkPlot"></div></section>';
-    h += '<p class="mk-src">기준금리·CD 91일·국고채·회사채 3년 AA-·원/달러(매매기준율): 한국은행 경제통계시스템(ECOS) · 미국 기준금리(연방기금 목표범위, 차트는 상단)·미 국채 10년: FRED(세인트루이스 연준). 카드의 큰 숫자 옆 표시는 직전 관측일 대비 변화이며, 금리는 bp(0.01%p) 단위입니다. 공휴일·주말은 값이 없어 직전 값으로 봅니다. 내부 참고용입니다.</p>';
+    h += '<p class="mk-src">기준금리·CD 91일·국고채·회사채 3년 AA-·원/달러(매매기준율): 한국은행 경제통계시스템(ECOS) · 미국 기준금리(연방기금 목표범위, 차트는 상단): 뉴욕 연방준비은행 · 미 국채 10년: 미 재무부 국채 수익률 곡선. 카드의 큰 숫자 옆 표시는 직전 관측일 대비 변화이며, 금리는 bp(0.01%p) 단위입니다. 공휴일·주말은 값이 없어 직전 값으로 봅니다. 내부 참고용입니다.</p>';
     $('mkt').innerHTML = h;
     $('mkt').querySelectorAll('#mkPer button').forEach(function (b) { b.addEventListener('click', function () { MK.period = b.getAttribute('data-p'); store('lmap_mkp2', MK.period); mkRender(); }); });
     $('mkt').querySelectorAll('#mkGrp button').forEach(function (b) { b.addEventListener('click', function () { MK.group = b.getAttribute('data-g'); MK.focus = null; mkRender(); }); });
