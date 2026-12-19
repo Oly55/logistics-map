@@ -455,3 +455,32 @@ body.fs-lock{overflow:hidden}
 .mk-src{font-size:.72rem;color:var(--faint);line-height:1.6;margin:10px 2px 0}
 @media (max-width:720px){.mkc{padding:12px 12px 10px}.mkc-val{font-size:1.4rem}.mk-chart{padding:12px 10px}}
 @media (max-width:720px){.head-side{width:100%}.head-side .seg{flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}.head-side .seg::-webkit-scrollbar{display:none}.head-side .seg button{flex:none;white-space:nowrap}}
+
+/* 거래사례 탭 상단 그래프·매수자 표 (2026-12-19) */
+#dealCharts{margin-bottom:6px}
+.dcgrid{display:grid;grid-template-columns:58fr 42fr;gap:12px;align-items:start}
+@media (max-width:1000px){.dcgrid{grid-template-columns:1fr}}
+.dcbody{position:relative;padding:6px 18px 12px}
+.dcsvg{display:block;max-width:100%}
+.dcsvg .g{stroke:var(--line2);stroke-width:1}
+.dcsvg .ty{font-size:11px;fill:var(--faint);text-anchor:end;font-family:var(--f-mono)}
+.dcsvg .tunit{font-size:11px;fill:var(--muted);text-anchor:start;font-weight:600}
+.dcsvg .tx{font-size:11px;fill:var(--faint);text-anchor:middle;font-family:var(--f-mono)}
+.dcsvg .bar{fill:#2a78d6}
+.dcsvg .bar.dim{fill:#2a78d6;opacity:.3}
+.dcsvg .cl{fill:none;stroke:#1d2433;stroke-width:2;stroke-linejoin:round}
+.dcsvg .cd{fill:#1d2433;stroke:#fff;stroke-width:2}
+.dcsvg .cd.dim{fill:#9aa3b2}
+.dcsvg .hit{fill:transparent;pointer-events:all;cursor:crosshair}
+.dcsvg .xh{stroke:#9aa3b2;stroke-width:1;pointer-events:none}
+.tt-r.muted{color:var(--faint);font-size:.7rem}
+.dctab th.sortable{cursor:pointer;user-select:none}
+.dctab th.sortable.on{color:var(--fg)}
+.dctab td.r,.dctab th.r{text-align:right;font-variant-numeric:tabular-nums}
+.dctab td small{display:block;font-size:.66rem;color:var(--faint)}
+.dctab td.rk{color:var(--faint);width:28px}
+.dctab td.bn{font-weight:600}
+.dctab tbody tr[data-buyer]{cursor:pointer}
+.dctab tbody tr[data-buyer]:hover td{background:#f4f7fd}
+#dealCharts .card-head{flex-wrap:wrap;gap:4px 10px}
+#dealCharts .card-head .count{white-space:normal}

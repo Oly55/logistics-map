@@ -438,6 +438,8 @@
     renderPanel();
     $('whCharts').hidden = S.tab !== 'wh';
     if (S.tab === 'wh') whCharts();
+    $('dealCharts').hidden = S.tab !== 'deals';
+    if (S.tab === 'deals') dealCharts();
     S.limit = PAGE;
     renderList(list);
     if (S.sel[S.tab] && hasXY(S.sel[S.tab]) && list.indexOf(S.sel[S.tab]) >= 0) openInfo(S.sel[S.tab]);
@@ -2117,6 +2119,123 @@
     el.querySelectorAll('[data-ncat]').forEach(function (b) { b.addEventListener('click', function () { renderNews(items, b.getAttribute('data-ncat')); }); });
   }
 
+
+  /* ---------------- 거래사례 탭 상단: 연도별 거래규모·건수 + 상위 10개 매수자 (2026-12-19) ----------------
+     거래 단위: 포트폴리오(비고 [포트폴리오: 이름] + 같은 거래시기)는 1건으로 묶고, 행별 매매가가 없으면 비고 '총 N억'을 씀.
+     연도 그래프는 기간(거래시기) 필터만 빼고 나머지 조건을 적용(전체 연도 흐름), 매수자 표는 지금 조건 그대로. 진행중 딜은 제외 */
+  var DC = { sort: loadStore('lmap_dcsort') || 'amt' };
+  function dealUnits(rows) {
+    var D = S.data.deals, by = {}, out = [];
+    rows.forEach(function (r) {
+      if (r.year === '진행중' || !/^\d{4}$/.test(String(r.year))) return;
+      var tag = pfTag(r), key = tag ? 'pf:' + tag + '|' + r.when : 'r' + r.r;
+      var u = by[key];
+      if (!u) { u = by[key] = { year: r.year, n: 0, amt: 0, area: 0, buyer: clean(g(D, r, '매수자')), pf: tag, note: String(g(D, r, '비고') || '') }; out.push(u); }
+      u.n++; u.area += r.area || 0; u.amt += r.price || 0;
+    });
+    out.forEach(function (u) {
+      if (u.pf && !u.amt) { var m = /총\s*([\d,.]+)\s*억/.exec(u.note); if (m) u.amt = num(m[1]) || 0; }
+    });
+    return out;
+  }
+  function eok(v) { return v >= 10000 ? (v / 10000).toFixed(v >= 100000 ? 1 : 2) + '조원' : fmt(v) + '억원'; }
+
+  function dealCharts() {
+    var el = $('dealCharts'), D = S.data && S.data.deals;
+    if (!el || !D) return;
+    var f = S.f.deals;
+    // 1) 연도별(기간 필터 제외)
+    var units = dealUnits(filtered('years')), yr = {};
+    units.forEach(function (u) {
+      var y = yr[u.year] || (yr[u.year] = { amt: 0, n: 0, priced: 0, area: 0 });
+      y.n++; y.area += u.area; if (u.amt > 0) { y.amt += u.amt; y.priced++; }
+    });
+    var years = Object.keys(yr).map(Number).sort(function (a, b) { return a - b; });
+    if (years.length) { var y0 = years[0], y1 = years[years.length - 1]; years = []; for (var y = y0; y <= y1; y++) { years.push(y); if (!yr[y]) yr[y] = { amt: 0, n: 0, priced: 0, area: 0 }; } }
+    var boxW = (el.clientWidth || ($('kpis').clientWidth || 1000));
+    var W = Math.max(320, Math.round(boxW >= 1000 ? boxW * 0.58 - 36 : boxW - 36));
+    var mL = 46, mR = 12, T = 22, bH = 180, gap = 30, lH = 70, axH = 22, H = T + bH + gap + lH + axH;
+    var plotW = W - mL - mR, n = years.length || 1, bw = plotW / n;
+    var maxA = Math.max.apply(null, years.map(function (y) { return yr[y].amt; }).concat([1]));
+    var maxN = Math.max.apply(null, years.map(function (y) { return yr[y].n; }).concat([1]));
+    var nice = function (mx, k) { var raw = mx / k, mag = Math.pow(10, Math.floor(Math.log10(raw))), s = raw / mag; var st = (s <= 1 ? 1 : s <= 2 ? 2 : s <= 2.5 ? 2.5 : s <= 5 ? 5 : 10) * mag; return { st: st, top: Math.ceil(mx / st) * st }; };
+    var na = nice(maxA, 4), nn = nice(maxN, 3);
+    var yA = function (v) { return T + bH - v / na.top * bH; }, yN = function (v) { return T + bH + gap + lH - v / nn.top * lH; };
+    var jo = na.top >= 10000, lab = function (v) { if (!jo) return fmt(v); var x = v / 10000; return Math.abs(x - Math.round(x)) < 1e-9 ? x.toFixed(0) : x.toFixed(1); };
+    var inPeriod = function (y) { return !!f.years[String(y)]; };
+    var svg = '<svg class="dcsvg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="연도별 거래규모 막대와 거래건수 선 그래프">';
+    for (var v = 0; v <= na.top + 1e-6; v += na.st) {
+      var yy = yA(v).toFixed(1);
+      svg += '<line class="g" x1="' + mL + '" x2="' + (W - mR) + '" y1="' + yy + '" y2="' + yy + '"/><text class="ty" x="' + (mL - 6) + '" y="' + yy + '" dy="0.32em">' + lab(v) + '</text>';
+    }
+    svg += '<text class="tunit" x="4" y="10">거래규모(' + (jo ? '조원' : '억원') + ')</text>';
+    for (v = 0; v <= nn.top + 1e-6; v += nn.st) {
+      var y2 = yN(v).toFixed(1);
+      svg += '<line class="g" x1="' + mL + '" x2="' + (W - mR) + '" y1="' + y2 + '" y2="' + y2 + '"/><text class="ty" x="' + (mL - 6) + '" y="' + y2 + '" dy="0.32em">' + fmt(v) + '</text>';
+    }
+    svg += '<text class="tunit" x="4" y="' + (T + bH + gap - 10) + '">거래건수(건)</text>';
+    var pts = [], every = Math.max(1, Math.ceil(n / (W < 560 ? 6 : 12)));
+    years.forEach(function (y, i) {
+      var a = yr[y], x = mL + i * bw, w = Math.max(2, bw - Math.max(2, bw * 0.28)), bx = x + (bw - w) / 2, top = yA(a.amt);
+      var dim = inPeriod(y) ? '' : ' dim';
+      if (a.amt > 0) svg += '<path class="bar' + dim + '" d="M' + bx.toFixed(1) + ' ' + (T + bH) + 'V' + (top + 3).toFixed(1) + 'q0 -3 3 -3h' + Math.max(0, w - 6).toFixed(1) + 'q3 0 3 3V' + (T + bH) + 'Z"/>';
+      pts.push([x + bw / 2, yN(a.n), dim]);
+      if ((n - 1 - i) % every === 0) svg += '<text class="tx" x="' + (x + bw / 2).toFixed(1) + '" y="' + (H - 6) + '">' + (n > 12 ? "'" + String(y).slice(2) : y) + '</text>';
+    });
+    if (pts.length) {
+      svg += '<path class="cl" d="' + pts.map(function (p, i) { return (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1); }).join('') + '"/>';
+      pts.forEach(function (p) { svg += '<circle class="cd' + p[2] + '" cx="' + p[0].toFixed(1) + '" cy="' + p[1].toFixed(1) + '" r="3.5"/>'; });
+    }
+    years.forEach(function (y, i) { svg += '<rect class="hit" data-i="' + i + '" x="' + (mL + i * bw).toFixed(1) + '" y="0" width="' + bw.toFixed(1) + '" height="' + (H - axH) + '"/>'; });
+    svg += '<line class="xh" id="dcXh" x1="-9" x2="-9" y1="' + T + '" y2="' + (H - axH) + '"/></svg><div class="mk-tip" id="dcTip" hidden></div>';
+    var totA = 0, totN = 0; years.forEach(function (y) { if (inPeriod(y)) { totA += yr[y].amt; totN += yr[y].n; } });
+
+    // 2) 상위 10개 매수자(지금 조건 그대로)
+    var bu = {}, cur = dealUnits(filtered()), sumAmt = 0;
+    cur.forEach(function (u) {
+      var b = u.buyer; if (!b || /^[?\-–]+$/.test(b)) return;
+      var x = bu[b] || (bu[b] = { n: 0, amt: 0, area: 0, priced: 0 });
+      x.n++; x.area += u.area; if (u.amt > 0) { x.amt += u.amt; x.priced++; }
+      sumAmt += u.amt > 0 ? u.amt : 0;
+    });
+    var key = DC.sort, names = Object.keys(bu).sort(function (a, b) { return (bu[b][key] - bu[a][key]) || (bu[b].amt - bu[a].amt) || (bu[b].n - bu[a].n); }).slice(0, 10);
+    var th = function (k, label) { return '<th class="r sortable' + (DC.sort === k ? ' on' : '') + '" data-dcs="' + k + '">' + label + (DC.sort === k ? ' ▼' : '') + '</th>'; };
+    var t = '<table class="subtable dctab"><thead><tr><th class="r">#</th><th>매수자</th>' + th('n', '거래') + th('amt', '규모(억원)') + th('area', '연면적(평)') + '<th class="r">규모 비중</th></tr></thead><tbody>';
+    names.forEach(function (b, i) {
+      var x = bu[b];
+      t += '<tr data-buyer="' + esc(b) + '" title="누르면 이 이름이 들어간 거래만 지도·목록에 표시"><td class="r rk">' + (i + 1) + '</td><td class="bn">' + esc(b) + '</td><td class="r">' + x.n + '건</td><td class="r">' + (x.amt ? fmt(x.amt) : '–') + (x.priced < x.n && x.amt ? '<small>' + x.priced + '건 공개</small>' : '') + '</td><td class="r">' + fmt(x.area) + '</td><td class="r">' + (sumAmt && x.amt ? (x.amt / sumAmt * 100).toFixed(1) + '%' : '–') + '</td></tr>';
+    });
+    if (!names.length) t += '<tr><td colspan="6" class="empty">조건에 맞는 거래가 없습니다</td></tr>';
+    t += '</tbody></table>';
+
+    el.innerHTML = '<div class="dcgrid"><section class="card whcard"><div class="card-head"><b>연도별 거래규모 · 거래건수</b><span class="count">막대 = 매매가 공개 거래 합계, 선 = 거래 건수 · 포트폴리오는 1건 · 진한 막대 = 선택한 기간(' + fmt(totN) + '건 · ' + eok(totA) + ')</span></div><div class="dcbody" id="dcPlot">' + svg + '</div></section>' +
+      '<section class="card whcard"><div class="card-head"><b>상위 10개 매수자</b><span class="count">지금 조건 기준 · 머리글을 누르면 정렬</span></div><div class="tablewrap">' + t + '</div></section></div>';
+    // 연도 마우스 오버
+    var plot = $('dcPlot'), tip = $('dcTip'), xh = $('dcXh');
+    plot.querySelectorAll('.hit').forEach(function (h) {
+      var show = function () {
+        var i = +h.getAttribute('data-i'), y = years[i], a = yr[y], cx = mL + i * bw + bw / 2;
+        xh.setAttribute('x1', cx); xh.setAttribute('x2', cx);
+        tip.innerHTML = '<div class="tt-d">' + y + '년' + (inPeriod(y) ? '' : ' (기간 밖)') + '</div><div class="tt-r"><span class="sw" style="background:#2a78d6;border-radius:2px"></span>거래규모<b>' + (a.amt ? eok(a.amt) : '–') + '</b></div>' +
+          '<div class="tt-r"><span class="sw" style="background:#1d2433"></span>거래건수<b>' + a.n + '건</b></div><div class="tt-r muted">금액 공개 ' + a.priced + '건 · 연면적 ' + man(a.area) + '만평</div>';
+        tip.hidden = false;
+        var tw = tip.offsetWidth, left = cx + 12; if (left + tw > W - 4) left = cx - tw - 12;
+        tip.style.left = Math.max(4, left) + 'px'; tip.style.top = '8px';
+      };
+      h.addEventListener('mouseenter', show); h.addEventListener('mousemove', show);
+      h.addEventListener('touchstart', show, { passive: true });
+    });
+    plot.addEventListener('mouseleave', function () { tip.hidden = true; xh.setAttribute('x1', -9); xh.setAttribute('x2', -9); });
+    el.querySelectorAll('[data-dcs]').forEach(function (b) { b.addEventListener('click', function () { DC.sort = b.getAttribute('data-dcs'); store('lmap_dcsort', DC.sort); dealCharts(); }); });
+    el.querySelectorAll('[data-buyer]').forEach(function (tr) {
+      tr.addEventListener('click', function () {
+        var b = tr.getAttribute('data-buyer'); f.q = b; renderFilters(); draw();
+        $('map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    });
+  }
+  var dcRsz = null;
+  window.addEventListener('resize', function () { if (S.view === 'mkt' || S.tab !== 'deals' || !S.data) return; clearTimeout(dcRsz); dcRsz = setTimeout(dealCharts, 150); });
 
   /* ---------------- 금융지표 탭 (2026-12-16) ----------------
      서버 set=mkt: 한국은행 ECOS(기준금리·CD·국고채 3/10년·회사채 AA-·원/달러), 뉴욕 연준 미국 기준금리(목표범위)·미 재무부 국채 10년 — 최근 10년 일별. (12/16 SOFR → 미국 기준금리, 12/19 FRED 403 → 뉴욕 연준·미 재무부)
